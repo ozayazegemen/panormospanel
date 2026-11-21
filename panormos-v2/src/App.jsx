@@ -3471,7 +3471,10 @@ async function createWeeklyTasks(clients, staff, weekStart) {
 
 // Otomatik açma açıksa, haftada bir kez (yöneticinin o hafta ilk girişinde) bu haftanın görevlerini açar.
 // Aynı hafta içinde ikinci kez bakmaz: elle silinen görev geri gelmez.
+// 21.11.2026: Otomatik açma KAPATILDI (Egemen istedi). Görevler yalnızca "Haftalık Görevler" penceresinden elle açılır.
 async function runAutoWeeklyTasks(clients, staff) {
+  return { created: 0 };
+  // eslint-disable-next-line no-unreachable
   const { data } = await supabase.from('panel_settings').select('*').in('key', ['auto_tasks', 'auto_tasks_last']);
   const ayar = {}; (data || []).forEach(r => { ayar[r.key] = r.value; });
   const hafta = weekStartOf(todayStr());
@@ -3484,11 +3487,10 @@ async function runAutoWeeklyTasks(clients, staff) {
 // Kurulum penceresi: haftanın görev önizlemesi, müşteri başına sorumlu, otomatik açma anahtarı, "Yapılacak" sütununu temizleme
 function WeeklyTasksSetup({ clients, staff, tasks, onClose, onDone }) {
   const [assignee, setAssignee] = useState(() => Object.fromEntries(clients.map(c => [c.id, c.defaultAssignee || ""])));
-  const [auto, setAuto] = useState(true);
+  const auto = false; // otomatik açma kapalı (21.11.2026)
   const [hafta, setHafta] = useState(() => weekStartOf(todayStr()));
   const [elleDe, setElleDe] = useState(false); // temizlikte elle açılan görevler de silinsin mi
   const [busy, setBusy] = useState(false);
-  useEffect(() => { (async () => { const { data } = await supabase.from('panel_settings').select('*').eq('key', 'auto_tasks'); if (data && data[0]) setAuto(data[0].value === 'on'); })(); }, []);
   const buHafta = weekStartOf(todayStr());
   const planli = clients.map(c => ({ c, plan: weeklyTaskPlan(c, hafta) })).filter(x => x.plan.length > 0);
   const toplam = planli.reduce((t, x) => t + x.plan.length, 0);
@@ -3507,7 +3509,7 @@ function WeeklyTasksSetup({ clients, staff, tasks, onClose, onDone }) {
       }
       const { error: e2 } = await supabase.from('panel_settings').upsert([{ key: 'auto_tasks', value: auto ? 'on' : 'off' }], { onConflict: 'key' });
       if (e2) throw e2;
-      let mesaj = auto ? "Ayar kaydedildi: her hafta pazartesi (yöneticinin ilk girişinde) o haftanın görevleri kendiliğinden açılacak." : "Ayar kaydedildi: otomatik açma kapalı.";
+      let mesaj = "Kaydedildi. Görevler kendiliğinden açılmaz; bu pencereden elle açılır.";
       if (simdiAc) {
         const r = await createWeeklyTasks(clients.map(c => ({ ...c, defaultAssignee: assignee[c.id] || null })), staff, hafta);
         if (r.error) throw new Error(r.error);
@@ -3563,7 +3565,7 @@ function WeeklyTasksSetup({ clients, staff, tasks, onClose, onDone }) {
         </div>
       )}
       <div style={{ marginTop: 14 }}>
-        <PermToggle label="Her hafta o haftanın görevlerini kendiliğinden aç" checked={auto} onChange={() => setAuto(a => !a)} />
+        <div style={{ fontSize: 12, color: T.textMuted, lineHeight: 1.5 }}>Görevler kendiliğinden açılmaz. Açmak için aşağıdaki düğmeyi kullanın.</div>
       </div>
       <div style={{ marginTop: 14, padding: "10px 12px", border: `1px dashed ${T.border}`, borderRadius: 10 }}>
         <div style={{ fontSize: 12.5, fontWeight: 600, color: T.textPrimary, marginBottom: 6 }}>🧹 "Yapılacak" sütununu temizle</div>

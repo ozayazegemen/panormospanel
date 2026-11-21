@@ -8,6 +8,9 @@ const { veritabani } = require("./qr-abonelik.cjs");
 
 const GRAPH = "https://graph.facebook.com/v23.0";
 const ZAMAN_ASIMI_DK = 45; // video bu süre içinde işlenmezse hata sayılır
+const TUR_SURESI_MS = 18000; // bir çalıştırmada harcanacak en uzun süre (Netlify zamanlı işlevi 30 sn'de keser)
+const ISTEK_SURESI_MS = 20000; // tek bir Instagram isteği bu sürede yanıt vermezse hata sayılır
+const EN_COK_DENEME = 12; // kaydırmalı paylaşımın dosyaları bu kadar turda yüklenemezse hata
 const ON_HAZIRLIK_DK = 10; // dosya, plan saatinden bu kadar önce Instagram'a yüklenip hazırlatılır; yayın tam saatinde yapılır
 
 // Müşterinin bağlı Instagram hesapları: birincil (clients.ig_user_id) + ek hesaplar (clients.ig_ek_hesaplar)
@@ -40,7 +43,11 @@ async function graph(yol, { method = "GET", govde } = {}) {
     const p = new URLSearchParams({ ...govde, access_token: anahtar });
     secenek = { method, headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: p.toString() };
   }
-  const r = await fetch(url, secenek);
+  const ctrl = new AbortController(); const zaman = setTimeout(() => ctrl.abort(), ISTEK_SURESI_MS);
+  let r;
+  try { r = await fetch(url, { ...secenek, signal: ctrl.signal }); }
+  catch (e) { throw new Error(e.name === "AbortError" ? "Instagram zamanında yanıt vermedi." : "Instagram'a ulaşılamadı: " + e.message); }
+  finally { clearTimeout(zaman); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw new Error(j.error?.error_user_msg || j.error?.message || `Instagram yanıtı: ${r.status}`);
   return j;
@@ -111,8 +118,21 @@ async function ilerlet(db, p, musteri, zorla = false) {
     if (p.durum === "bekliyor") {
       if (p.icerik_turu === "carousel") {
         if (dosyalar.length < 2) throw new Error("Kaydırmalı paylaşım için en az 2 dosya gerekir.");
-        const parcalar = [];
-        for (const d of dosyalar.slice(0, 10)) parcalar.push(await kapsayici(igId, d, { kaydirmaParcasi: true }));
+        // Dosyalar üçer üçer, aynı anda yüklenir ve her üçlüden sonra kaydedilir. Süre yetmezse kalanlar bir sonraki
+        // turda (1 dk sonra) kaldığı yerden sürer. Eskiden 10 dosya sırayla yüklenirken işlev 30 sn'de kesiliyor,
+        // hiçbir şey kaydedilmediği için her turda baştan başlıyor ve paylaşım hiç çıkmıyordu.
+        const hedef = dosyalar.slice(0, 10);
+        const parcalar = Array.isArray(meta.parcalar) ? meta.parcalar.slice(0, hedef.length) : [];
+        const deneme = (meta.deneme || 0) + 1;
+        if (parcalar.length < hedef.length && deneme > EN_COK_DENEME) throw new Error("Kaydırmalı paylaşımın dosyaları Instagram'a yüklenemedi (çok kez denendi). Dosyaları küçültüp yeniden deneyin.");
+        const bitis = (p._turBasi || Date.now()) + TUR_SURESI_MS;
+        while (parcalar.length < hedef.length && Date.now() < bitis - 6000) {
+          const grup = hedef.slice(parcalar.length, parcalar.length + 3);
+          const yeni = await Promise.all(grup.map(d => kapsayici(igId, d, { kaydirmaParcasi: true })));
+          parcalar.push(...yeni);
+          await guncelle(db, p.id, { meta: { ...meta, parcalar, deneme }, hata: null });
+        }
+        if (parcalar.length < hedef.length) return `kaydırmalı: ${parcalar.length}/${hedef.length} dosya yüklendi, sürüyor`;
         await guncelle(db, p.id, { durum: "hazirlaniyor", meta: { parcalar, basladi: new Date().toISOString() }, hata: null });
       } else {
         const kap = await kapsayici(igId, dosyalar[0], { tur: p.icerik_turu, aciklama: p.aciklama });
@@ -126,21 +146,23 @@ async function ilerlet(db, p, musteri, zorla = false) {
       const gecen = (Date.now() - new Date(meta.basladi || p.updated_at).getTime()) / 60000;
       let kap = meta.kap;
       if (p.icerik_turu === "carousel" && !kap) {
-        for (const c of meta.parcalar || []) {
-          const s = await durumu(c);
-          if (s === "ERROR") throw new Error("Kaydırmalı paylaşımdaki bir dosya Instagram'da işlenemedi.");
+        const durumlar = await Promise.all((meta.parcalar || []).map(c => durumu(c)));
+        for (let i = 0; i < durumlar.length; i++) {
+          const s = durumlar[i];
+          if (s === "ERROR") throw new Error(`Kaydırmalı paylaşımdaki ${i + 1}. dosya Instagram'da işlenemedi (biçim, süre ya da boyut uygun değil).`);
           if (s !== "FINISHED") { if (gecen > ZAMAN_ASIMI_DK) throw new Error("Dosyalar zamanında işlenemedi."); return "parçalar işleniyor"; }
         }
         const j = await graph(`/${igId}/media`, { method: "POST", govde: { media_type: "CAROUSEL", children: (meta.parcalar || []).join(","), caption: p.aciklama || "" } });
         kap = j.id;
-        await guncelle(db, p.id, { meta: { ...meta, kap } });
+        meta.kap = kap; // sonraki güncellemeler bu paketi silmesin (eskiden saat beklerken her turda yeni paket açılıyordu)
+        await guncelle(db, p.id, { meta: { ...meta } });
       }
       const s = await durumu(kap);
       if (s === "ERROR") throw new Error("Dosya Instagram'da işlenemedi (biçim, süre ya da boyut uygun değil).");
       if (s !== "FINISHED") { if (gecen > ZAMAN_ASIMI_DK) throw new Error("Video zamanında işlenemedi."); return "işleniyor"; }
       // Hazır; plan saati gelmediyse bekle (tam saatinde yayınlanır)
       if (!zorla && new Date(p.zaman).getTime() > Date.now() + 20000) {
-        if (!meta.hazir) await guncelle(db, p.id, { meta: { ...meta, hazir: new Date().toISOString() } });
+        if (!meta.hazir) await guncelle(db, p.id, { meta: { ...meta, kap, hazir: new Date().toISOString() } });
         return "hazır, saat bekleniyor";
       }
 
@@ -156,7 +178,7 @@ async function ilerlet(db, p, musteri, zorla = false) {
       } catch (e) { /* paylaşım yapıldı; kayıt hatası ayrıca yazılır */ }
       // publishes.id sayı; planli_paylasimlar.publish_id uuid sütunu → numara meta'ya yazılır (uuid ise sütuna da)
       const uuidMi = /^[0-9a-f-]{36}$/i.test(String(publishId || ""));
-      const bitti = { durum: "paylasildi", ig_medya_id: yayin.id, baglanti, paylasildi_at: simdi, meta: { ...meta, publish_kayit: publishId }, hata: publishId ? null : "Paylaşıldı ama hak kaydı yazılamadı; müşterinin Paylaşımlar sekmesinden elle ekleyin." };
+      const bitti = { durum: "paylasildi", ig_medya_id: yayin.id, baglanti, paylasildi_at: simdi, meta: { ...meta, kap, publish_kayit: publishId }, hata: publishId ? null : "Paylaşıldı ama hak kaydı yazılamadı; müşterinin Paylaşımlar sekmesinden elle ekleyin." };
       if (uuidMi) bitti.publish_id = publishId;
       try { await guncelle(db, p.id, bitti); }
       catch (e) { await guncelle(db, p.id, { durum: "paylasildi", ig_medya_id: yayin.id, paylasildi_at: simdi, hata: null }); } // yayın yapıldı; kayıt hatası "hata" göstermesin
@@ -187,14 +209,24 @@ async function calistir({ id = null } = {}) {
   const musteriler = await musterileriOku(db, `id=in.(${idler.join(",")})`);
   const sonuc = [];
   const bekle = (ms) => new Promise(r => setTimeout(r, ms));
+  const turBasi = Date.now();
+  // Önce hazır bekleyenler (tam saatinde yayın gecikmesin), sonra yeni hazırlanacaklar
+  liste.sort((a, b) => (a.durum === "hazirlaniyor" ? 0 : 1) - (b.durum === "hazirlaniyor" ? 0 : 1));
   for (const p of liste) {
+    if (Date.now() - turBasi > TUR_SURESI_MS) { sonuc.push({ id: p.id, sonuc: "süre doldu, sonraki turda" }); continue; }
+    p._turBasi = turBasi;
     const m = musteriler.find(x => x.id === p.client_id);
     let adim = await ilerlet(db, p, m, !!id);
     // Kapsayıcı yeni oluştuysa hemen devam et (saati geldiyse yayınlanır; gelmediyse "hazır, saat bekleniyor")
     if (adim === "kapsayıcı oluşturuldu") {
       await bekle(2500);
       const [g] = await db.oku(`planli_paylasimlar?id=eq.${p.id}&select=*`);
-      if (g && g.durum === "hazirlaniyor") adim += " → " + await ilerlet(db, g, m, !!id);
+      if (g && g.durum === "hazirlaniyor" && Date.now() - turBasi < TUR_SURESI_MS) adim += " → " + await ilerlet(db, g, m, !!id);
+    }
+    // "Şimdi paylaş" tek seferde bitmediyse (çok dosya ya da video işleniyor) plan saatini şimdiye çek:
+    // zamanlayıcı bir dakika sonra kaldığı yerden bitirir, eski plan saatini beklemez.
+    if (id && !/paylaşıldı|^hata|hesap|dosya yok/.test(adim) && new Date(p.zaman).getTime() > Date.now()) {
+      try { await guncelle(db, p.id, { zaman: new Date().toISOString() }); adim += " (birkaç dakika içinde paylaşılacak)"; } catch (e) { /* plan saatinde paylaşılır */ }
     }
     sonuc.push({ id: p.id, musteri: m?.name, sonuc: adim });
   }
