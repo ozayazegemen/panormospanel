@@ -68,6 +68,20 @@ async function depoyaYukleIlerlemeli(depo, yol, dosya, ilerleme) {
     xhr.send(dosya);
   });
 }
+// Kapak fotoğrafını Instagram'ın kabul ettiği JPEG'e çevirir (uzun kenar en çok 1920; kırpılmaz)
+async function kapakHazirla(dosya) {
+  const adres = URL.createObjectURL(dosya);
+  try {
+    const img = await new Promise((tamam, hata) => { const i = new Image(); i.onload = () => tamam(i); i.onerror = () => hata(new Error("Kapak fotoğrafı açılamadı.")); i.src = adres; });
+    const oran = Math.min(1, 1920 / Math.max(img.width, img.height));
+    const tuval = document.createElement("canvas");
+    tuval.width = Math.round(img.width * oran); tuval.height = Math.round(img.height * oran);
+    const c = tuval.getContext("2d");
+    c.fillStyle = "#fff"; c.fillRect(0, 0, tuval.width, tuval.height);
+    c.drawImage(img, 0, 0, tuval.width, tuval.height);
+    return await new Promise((tamam, hata) => tuval.toBlob(b => b ? tamam(b) : hata(new Error("Kapak fotoğrafı hazırlanamadı.")), "image/jpeg", 0.92));
+  } finally { URL.revokeObjectURL(adres); }
+}
 const mbYaz = (b) => (b / 1048576).toFixed(b >= 10485760 ? 0 : 1) + " MB";
 
 const hesapAdi = (bag, igId) => { const l = musteriHesaplari(bag); const h = igId ? l.find(x => x.id === String(igId)) : l[0]; return h ? `@${h.kullanici || h.id}` : ""; };
@@ -86,7 +100,7 @@ function Rozet({ durum }) {
   return <span style={{ fontSize: 11, fontWeight: 700, padding: "3px 9px", borderRadius: 7, color: d.c, background: d.c + "1F", whiteSpace: "nowrap" }}>{d.l}</span>;
 }
 
-export default function PlanlayiciPage({ clients, currentStaff }) {
+export default function PlanlayiciPage({ clients, currentStaff, onPaylasildi }) {
   const [planlar, setPlanlar] = useState([]);
   const [igBag, setIgBag] = useState({}); // client_id → { ig_user_id, ig_kullanici_adi }
   const [yukleniyor, setYukleniyor] = useState(true);
@@ -94,6 +108,7 @@ export default function PlanlayiciPage({ clients, currentStaff }) {
   const [musteriFiltre, setMusteriFiltre] = useState("");
   const [haftaBasi, setHaftaBasi] = useState(() => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; });
   const [form, setForm] = useState(null);
+  const paylasilanSayi = useRef(null);
 
   const yenile = async () => {
     const once = new Date(); once.setDate(once.getDate() - 75);
@@ -104,6 +119,10 @@ export default function PlanlayiciPage({ clients, currentStaff }) {
     ]);
     if (error) { setYukleniyor(false); swalAlert("Planlayıcı açılamadı: " + error.message + "\n\nSupabase'de supabase/planlayici-kurulum.sql dosyası çalıştırılmalı."); return; }
     setPlanlar(p || []);
+    // Yeni bir paylaşım çıktıysa müşterilerin hak sayıları da tazelenir (sayfa yenilemeye gerek kalmaz)
+    const cikan = (p || []).filter(x => x.durum === "paylasildi").length;
+    if (paylasilanSayi.current !== null && cikan !== paylasilanSayi.current && onPaylasildi) onPaylasildi();
+    paylasilanSayi.current = cikan;
     const m = {}; (c || []).forEach(x => { m[x.id] = x; }); setIgBag(m);
     setYukleniyor(false);
   };
@@ -120,9 +139,9 @@ export default function PlanlayiciPage({ clients, currentStaff }) {
 
   const yeniAc = (gun) => {
     const d = gun ? new Date(gun) : new Date(Date.now() + 3600000);
-    setForm({ id: null, client_id: musteriFiltre || "", ig_user_id: "", icerik_turu: "reels", aciklama: "", gun: yerelGun(d), saat: gun ? "19:00" : yerelSaat(d), dosyalar: [], yeniDosyalar: [] });
+    setForm({ id: null, client_id: musteriFiltre || "", ig_user_id: "", icerik_turu: "reels", aciklama: "", gun: yerelGun(d), saat: gun ? "19:00" : yerelSaat(d), dosyalar: [], yeniDosyalar: [], kapakTur: "", kapakMs: 0, kapakYol: "", kapakDosya: null });
   };
-  const duzenle = (p) => setForm({ id: p.id, client_id: p.client_id, ig_user_id: p.ig_user_id || "", icerik_turu: p.icerik_turu, aciklama: p.aciklama || "", gun: yerelGun(p.zaman), saat: yerelSaat(p.zaman), dosyalar: p.dosyalar || [], yeniDosyalar: [], durum: p.durum });
+  const duzenle = (p) => setForm({ id: p.id, client_id: p.client_id, ig_user_id: p.ig_user_id || "", icerik_turu: p.icerik_turu, aciklama: p.aciklama || "", gun: yerelGun(p.zaman), saat: yerelSaat(p.zaman), dosyalar: p.dosyalar || [], yeniDosyalar: [], durum: p.durum, ...(() => { const k = (p.dosyalar || [])[0] || {}; return { kapakTur: k.kapak ? "foto" : (Number(k.kapak_ms) > 0 ? "kare" : ""), kapakMs: Number(k.kapak_ms) || 0, kapakYol: k.kapak || "", kapakDosya: null }; })() });
 
   const simdiPaylas = async (p) => {
     if (!(await swalConfirm(`${musteriAdi(p.client_id)} için bu ${turAdi(p.icerik_turu)} şimdi Instagram'a gönderilsin mi?`))) return;
@@ -140,7 +159,7 @@ export default function PlanlayiciPage({ clients, currentStaff }) {
   };
   const sil = async (p) => {
     if (!(await swalConfirm("Bu planlı paylaşım ve yüklenen dosyaları kalıcı olarak silinsin mi?"))) return;
-    const yollar = (p.dosyalar || []).map(d => d.yol).filter(Boolean);
+    const yollar = (p.dosyalar || []).flatMap(d => [d.yol, d.kapak]).filter(Boolean);
     if (yollar.length) await supabase.storage.from("planlayici").remove(yollar);
     await supabase.from("planli_paylasimlar").delete().eq("id", p.id);
     yenile();
@@ -251,6 +270,32 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
   const tumDosyalar = [...(form.dosyalar || []).map(d => ({ ...d, eski: true })), ...form.yeniDosyalar.map(f => ({ ad: f.name, tur: f.type.startsWith("video") ? "video" : "resim", dosya: f }))];
   const kabul = form.icerik_turu === "reels" ? "video/mp4,video/quicktime" : "image/jpeg,image/png,video/mp4,video/quicktime";
 
+  // Kapak alanı: ilk dosya video ise ve tür Reels ya da Post ise (Instagram videolu postu Reels olarak yayınlar)
+  const kapakOlur = (form.icerik_turu === "reels" || form.icerik_turu === "post") && tumDosyalar[0]?.tur === "video";
+  const ilkVideo = kapakOlur ? tumDosyalar[0] : null;
+  const [videoAdres, setVideoAdres] = useState("");
+  const [videoSure, setVideoSure] = useState(0);
+  const [kapakOnizleme, setKapakOnizleme] = useState("");
+  const kapakVideo = useRef(null);
+  useEffect(() => {
+    setVideoSure(0);
+    if (!ilkVideo) { setVideoAdres(""); return; }
+    if (ilkVideo.dosya) { const u = URL.createObjectURL(ilkVideo.dosya); setVideoAdres(u); return () => URL.revokeObjectURL(u); }
+    let iptal = false;
+    supabase.storage.from("planlayici").createSignedUrl(ilkVideo.yol, 3600).then(({ data }) => { if (!iptal) setVideoAdres(data?.signedUrl || ""); }).catch(() => {});
+    return () => { iptal = true; };
+  }, [ilkVideo?.dosya, ilkVideo?.yol]);
+  useEffect(() => {
+    if (form.kapakDosya) { const u = URL.createObjectURL(form.kapakDosya); setKapakOnizleme(u); return () => URL.revokeObjectURL(u); }
+    if (!form.kapakYol) { setKapakOnizleme(""); return; }
+    let iptal = false;
+    supabase.storage.from("planlayici").createSignedUrl(form.kapakYol, 3600).then(({ data }) => { if (!iptal) setKapakOnizleme(data?.signedUrl || ""); }).catch(() => {});
+    return () => { iptal = true; };
+  }, [form.kapakDosya, form.kapakYol]);
+  // Kare seçilirken video o saniyede durur
+  useEffect(() => { const v = kapakVideo.current; if (v && form.kapakTur === "kare" && Math.abs(v.currentTime - form.kapakMs / 1000) > 0.05) { try { v.currentTime = form.kapakMs / 1000; } catch (e) { /* video hazır değil */ } } }, [form.kapakMs, form.kapakTur, videoAdres, videoSure]);
+  const sureYaz = (ms) => { const sn = Math.floor(ms / 1000); return `${Math.floor(sn / 60)}:${ikiHane(sn % 60)}`; };
+
   const dosyaSec = (e) => {
     const yeni = [...e.target.files];
     e.target.value = "";
@@ -291,9 +336,21 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
         yuklenen.push({ yol, tur: f.type.startsWith("video") ? "video" : "resim", ad: f.name });
       }
       setYukleme(null);
+      // Kapak: yalnız videoda (Reels / videolu post). Fotoğraf JPEG'e çevrilip depoya konur; kare seçildiyse saniyesi yazılır.
+      const hepsi = [...(form.dosyalar || []), ...yuklenen].map(({ kapak, kapak_ms, ...d }) => d);
+      if (kapakOlur && hepsi[0]) {
+        if (form.kapakTur === "foto" && form.kapakDosya) {
+          const jpeg = await kapakHazirla(form.kapakDosya);
+          const yol = `${form.client_id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-kapak.jpg`;
+          const { error: ke } = await supabase.storage.from("planlayici").upload(yol, jpeg, { contentType: "image/jpeg" });
+          if (ke) throw new Error("Kapak fotoğrafı yüklenemedi: " + ke.message);
+          hepsi[0] = { ...hepsi[0], kapak: yol };
+        } else if (form.kapakTur === "foto" && form.kapakYol) hepsi[0] = { ...hepsi[0], kapak: form.kapakYol };
+        else if (form.kapakTur === "kare" && form.kapakMs > 0) hepsi[0] = { ...hepsi[0], kapak_ms: Math.round(form.kapakMs) };
+      }
       const kayit = {
         client_id: form.client_id, icerik_turu: form.icerik_turu, aciklama: form.icerik_turu === "story" ? "" : (form.aciklama || ""),
-        dosyalar: [...(form.dosyalar || []), ...yuklenen], zaman: tarih.toISOString(), durum: "bekliyor", hata: null, meta: {}, updated_at: new Date().toISOString(),
+        dosyalar: hepsi, zaman: tarih.toISOString(), durum: "bekliyor", hata: null, meta: {}, updated_at: new Date().toISOString(),
         // Birden fazla hesabı olan müşteride seçilen hesap kaydedilir (tek hesapta sütuna dokunulmaz)
         ...(hesaplar.length > 1 ? { ig_user_id: hesaplar.find(h => h.id === form.ig_user_id)?.id || hesaplar[0].id } : {}),
       };
@@ -332,6 +389,32 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
         <button onClick={() => cikar(i)} style={{ border: "none", background: "transparent", color: T.textMuted, cursor: "pointer" }}>✕</button>
       </div>)}</div>}
     </FormField>
+    {kapakOlur && <FormField label="Kapak fotoğrafı">
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+        {[["", "Instagram seçsin"], ["kare", "Videodan kare seç"], ["foto", "Fotoğraf yükle"]].map(([k, l]) => <Btn key={k || "oto"} variant={form.kapakTur === k ? "primary" : "ghost"} onClick={() => setForm(f => ({ ...f, kapakTur: k }))}>{l}</Btn>)}
+      </div>
+      {form.kapakTur === "" && <div style={{ fontSize: 11.5, color: T.textMuted }}>Kapak seçilmezse Instagram videonun ilk karesini kullanır.</div>}
+      {form.kapakTur === "kare" && <div style={{ display: "flex", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
+        <div style={{ width: 135, aspectRatio: "9 / 16", borderRadius: 10, overflow: "hidden", background: "#000", flexShrink: 0 }}>
+          {videoAdres && <video ref={kapakVideo} src={videoAdres} muted playsInline preload="auto" onLoadedMetadata={e => setVideoSure(e.target.duration || 0)} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />}
+        </div>
+        <div style={{ flex: 1, minWidth: 200 }}>
+          <div style={{ fontSize: 12, color: T.textPrimary, marginBottom: 6 }}>Kapak karesi: <b>{sureYaz(form.kapakMs)}</b>{videoSure ? ` / ${sureYaz(videoSure * 1000)}` : ""}</div>
+          <input type="range" min={0} max={Math.max(1, Math.floor(videoSure * 1000))} step={100} value={Math.min(form.kapakMs, Math.max(1, Math.floor(videoSure * 1000)))} disabled={!videoSure} onChange={e => setForm(f => ({ ...f, kapakMs: Number(e.target.value) }))} style={{ width: "100%" }} />
+          <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 6 }}>{videoSure ? "Çubuğu kaydırın; soldaki görüntü kapak olur." : "Video yükleniyor…"}</div>
+        </div>
+      </div>}
+      {form.kapakTur === "foto" && <div style={{ display: "flex", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
+        <div style={{ width: 135, aspectRatio: "9 / 16", borderRadius: 10, overflow: "hidden", background: T.bgInput, border: `1px solid ${T.border}`, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          {kapakOnizleme ? <img src={kapakOnizleme} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} /> : <span style={{ fontSize: 11, color: T.textMuted, padding: 8, textAlign: "center" }}>Kapak seçilmedi</span>}
+        </div>
+        <div style={{ flex: 1, minWidth: 200 }}>
+          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => { const d = e.target.files?.[0]; e.target.value = ""; if (d) setForm(f => ({ ...f, kapakDosya: d })); }} style={{ fontSize: 12.5, color: T.textSecondary }} />
+          <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 6 }}>Dikey 9:16 (1080×1920) fotoğraf en iyi sonucu verir. Profil ızgarasında ortası görünür; yazıyı ortada tutun.</div>
+          {(form.kapakDosya || form.kapakYol) && <div style={{ marginTop: 8 }}><Btn onClick={() => setForm(f => ({ ...f, kapakDosya: null, kapakYol: "" }))} style={{ fontSize: 11, padding: "4px 9px" }}>Kapağı kaldır</Btn></div>}
+        </div>
+      </div>}
+    </FormField>}
     {form.icerik_turu !== "story" && <FormField label="Açıklama ve etiketler"><Textarea value={form.aciklama} onChange={e => setForm(f => ({ ...f, aciklama: e.target.value }))} placeholder="Paylaşım metni, #etiketler" minHeight={100} /></FormField>}
     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
       <FormField label="Tarih"><Input type="date" value={form.gun} onChange={e => setForm(f => ({ ...f, gun: e.target.value }))} /></FormField>

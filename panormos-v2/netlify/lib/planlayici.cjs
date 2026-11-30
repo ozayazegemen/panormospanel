@@ -82,6 +82,9 @@ async function kapsayici(igId, dosya, { tur, aciklama, kaydirmaParcasi = false }
   } else if (video) {
     // Instagram'da akıştaki her video Reels olarak yayınlanır
     g.media_type = "REELS"; g.video_url = url; g.share_to_feed = "true"; g.caption = aciklama || "";
+    // Kapak: yüklenen fotoğraf (cover_url) ya da videodan seçilen kare (thumb_offset, milisaniye); ikisi de yoksa Instagram seçer
+    if (dosya.kapak) g.cover_url = await imzaliBaglanti(dosya.kapak);
+    else if (Number.isFinite(Number(dosya.kapak_ms)) && Number(dosya.kapak_ms) > 0) g.thumb_offset = String(Math.round(Number(dosya.kapak_ms)));
   } else {
     g.image_url = url; g.caption = aciklama || "";
   }
@@ -96,6 +99,44 @@ async function durumu(kapId) {
 
 async function guncelle(db, id, alanlar) {
   await db.yaz(`planli_paylasimlar?id=eq.${id}`, "PATCH", { ...alanlar, updated_at: new Date().toISOString() });
+}
+
+// Hak kaydı: paylaşım müşterinin aylık hakkından düşer. Yazılamazsa bir kez daha, sonra çalışan bilgisi olmadan denenir
+// (silinmiş çalışan kaydı yazmayı engelleyebiliyor). Dönen: { id } ya da { hata }
+async function hakKaydiYaz(db, p, zaman) {
+  const satir = { client_id: p.client_id, publisher_id: p.olusturan_id || null, platform: "instagram", content_type: p.icerik_turu, quantity: 1, published_at: zaman };
+  let son = "";
+  for (const deneme of [satir, satir, { ...satir, publisher_id: null }]) {
+    try { const kayit = await db.yaz("publishes", "POST", deneme); return { id: kayit?.[0]?.id ?? true }; }
+    catch (e) { son = String(e.message || e); }
+  }
+  return { hata: son.slice(0, 200) };
+}
+
+// Yayın bittikten sonra: hak kaydı + planın "paylaşıldı" yapılması. yayinId bilinmiyorsa (yayın yapılmış ama yanıt
+// alınamamışsa) hesabın son paylaşımından bulunmaya çalışılır.
+async function bitir(db, p, igId, meta, kap, yayinId) {
+  let baglanti = null;
+  if (!yayinId) {
+    try {
+      const j = await graph(`/${igId}/${p.icerik_turu === "story" ? "stories" : "media"}?fields=id,timestamp,permalink&limit=3`);
+      const yeni = (j.data || []).find(x => Date.now() - new Date(x.timestamp).getTime() < 30 * 60000);
+      if (yeni) { yayinId = yeni.id; baglanti = yeni.permalink || null; }
+    } catch (e) { /* bulunamazsa bağlantısız kaydedilir */ }
+  } else {
+    try { baglanti = (await graph(`/${yayinId}?fields=permalink`)).permalink || null; } catch (e) { /* hikayelerde olmayabilir */ }
+  }
+  const simdi = new Date().toISOString();
+  // Aynı paylaşım için ikinci kez hak düşmesin
+  let publishId = meta.publish_kayit || null, kayitHatasi = "";
+  if (!publishId) { const k = await hakKaydiYaz(db, p, simdi); publishId = k.id || null; kayitHatasi = k.hata || ""; }
+  // publishes.id sayı; planli_paylasimlar.publish_id uuid sütunu → numara meta'ya yazılır (uuid ise sütuna da)
+  const uuidMi = /^[0-9a-f-]{36}$/i.test(String(publishId || ""));
+  const bitti = { durum: "paylasildi", ig_medya_id: yayinId || null, baglanti, paylasildi_at: simdi, meta: { ...meta, kap, publish_kayit: publishId }, hata: publishId ? null : "Paylaşıldı ama müşterinin hakkından düşülemedi; panel birkaç dakika içinde yeniden dener. (" + kayitHatasi + ")" };
+  if (uuidMi) bitti.publish_id = publishId;
+  try { await guncelle(db, p.id, bitti); }
+  catch (e) { await guncelle(db, p.id, { durum: "paylasildi", paylasildi_at: simdi, meta: { ...meta, kap, publish_kayit: publishId }, hata: null }); } // yayın yapıldı; kayıt hatası "hata" göstermesin
+  return "paylaşıldı";
 }
 
 // Bir paylaşımı bir adım ilerletir. Dönen metin günlük içindir.
@@ -158,6 +199,9 @@ async function ilerlet(db, p, musteri, zorla = false) {
         await guncelle(db, p.id, { meta: { ...meta } });
       }
       const s = await durumu(kap);
+      // Instagram yayınlamış ama panel yanıtı alamamış (süre dolmuş): paylaşıldı say ve hakkı düş.
+      // Eskiden bu durumda plan 45 dk sonra "hata"ya düşüyor, paylaşım çıktığı halde müşterinin hakkı azalmıyordu.
+      if (s === "PUBLISHED") return bitir(db, p, igId, meta, kap, null);
       if (s === "ERROR") throw new Error("Dosya Instagram'da işlenemedi (biçim, süre ya da boyut uygun değil).");
       if (s !== "FINISHED") { if (gecen > ZAMAN_ASIMI_DK) throw new Error("Video zamanında işlenemedi."); return "işleniyor"; }
       // Hazır; plan saati gelmediyse bekle (tam saatinde yayınlanır)
@@ -166,29 +210,61 @@ async function ilerlet(db, p, musteri, zorla = false) {
         return "hazır, saat bekleniyor";
       }
 
-      const yayin = await graph(`/${igId}/media_publish`, { method: "POST", govde: { creation_id: kap } });
-      let baglanti = null;
-      try { baglanti = (await graph(`/${yayin.id}?fields=permalink`)).permalink || null; } catch (e) { /* hikayelerde olmayabilir */ }
-      const simdi = new Date().toISOString();
-      // Müşterinin hakkından düş: paylaşım kaydı
-      let publishId = null;
-      try {
-        const kayit = await db.yaz("publishes", "POST", { client_id: p.client_id, publisher_id: p.olusturan_id || null, platform: "instagram", content_type: p.icerik_turu, quantity: 1, published_at: simdi });
-        publishId = kayit?.[0]?.id || null;
-      } catch (e) { /* paylaşım yapıldı; kayıt hatası ayrıca yazılır */ }
-      // publishes.id sayı; planli_paylasimlar.publish_id uuid sütunu → numara meta'ya yazılır (uuid ise sütuna da)
-      const uuidMi = /^[0-9a-f-]{36}$/i.test(String(publishId || ""));
-      const bitti = { durum: "paylasildi", ig_medya_id: yayin.id, baglanti, paylasildi_at: simdi, meta: { ...meta, kap, publish_kayit: publishId }, hata: publishId ? null : "Paylaşıldı ama hak kaydı yazılamadı; müşterinin Paylaşımlar sekmesinden elle ekleyin." };
-      if (uuidMi) bitti.publish_id = publishId;
-      try { await guncelle(db, p.id, bitti); }
-      catch (e) { await guncelle(db, p.id, { durum: "paylasildi", ig_medya_id: yayin.id, paylasildi_at: simdi, hata: null }); } // yayın yapıldı; kayıt hatası "hata" göstermesin
-      return "paylaşıldı";
+      // Aynı paylaşımı iki çalıştırma birden yayınlamasın (zamanlayıcı + "Şimdi paylaş"): yayına başlandığı not edilir
+      const [guncel] = await db.oku(`planli_paylasimlar?id=eq.${p.id}&select=durum,meta`);
+      if (!guncel || guncel.durum !== "hazirlaniyor") return "başka bir çalıştırma tamamladı";
+      const basladi = guncel.meta?.yayin_basladi ? new Date(guncel.meta.yayin_basladi).getTime() : 0;
+      if (Date.now() - basladi < 90000) return "yayınlanıyor";
+      await guncelle(db, p.id, { meta: { ...meta, kap, yayin_basladi: new Date().toISOString() } });
+      let yayin;
+      try { yayin = await graph(`/${igId}/media_publish`, { method: "POST", govde: { creation_id: kap } }); }
+      catch (e) {
+        // Yanıt gelmedi ya da hata döndü: gerçekten yayınlanmış olabilir, kapsayıcıya sorulur
+        let sonDurum = "";
+        try { sonDurum = await durumu(kap); } catch (e2) { /* sorulamadı */ }
+        if (sonDurum === "PUBLISHED") return bitir(db, p, igId, meta, kap, null);
+        if (/zamanında yanıt vermedi|ulaşılamadı/.test(String(e.message)) && gecen <= ZAMAN_ASIMI_DK) return "yayın yanıtı gelmedi, sonraki turda bakılacak";
+        throw e;
+      }
+      return bitir(db, p, igId, meta, kap, yayin.id);
     }
     return "atlandı";
   } catch (e) {
-    await guncelle(db, p.id, { durum: "hata", hata: String(e.message || e).slice(0, 500) });
+    // Bu sırada başka bir çalıştırma paylaşımı bitirdiyse "paylaşıldı" durumu bozulmasın
+    try { await db.yaz(`planli_paylasimlar?id=eq.${p.id}&durum=in.(bekliyor,hazirlaniyor)`, "PATCH", { durum: "hata", hata: String(e.message || e).slice(0, 500), updated_at: new Date().toISOString() }); } catch (e2) { /* yazılamadı */ }
     return "hata: " + e.message;
   }
+}
+
+// Geriye dönük onarım (her turda birkaç kayıt): 1) paylaşılmış ama hak kaydı yazılamamış planlar,
+// 2) son 3 günde "hata"ya düşmüş ama Instagram'da aslında yayınlanmış planlar (bir kez bakılır).
+async function onar(db, musteriBul) {
+  const sonuc = [];
+  try {
+    const eksik = await db.oku(`planli_paylasimlar?durum=eq.paylasildi&hata=like.${encodeURIComponent("Paylaşıldı ama*")}&select=*&order=paylasildi_at.desc&limit=5`);
+    for (const p of eksik) {
+      const meta = p.meta || {};
+      if (meta.publish_kayit) { await guncelle(db, p.id, { hata: null }); continue; }
+      const k = await hakKaydiYaz(db, p, p.paylasildi_at || new Date().toISOString());
+      if (k.id) { await guncelle(db, p.id, { hata: null, meta: { ...meta, publish_kayit: k.id } }); sonuc.push({ id: p.id, sonuc: "hak kaydı tamamlandı" }); }
+    }
+  } catch (e) { /* sonraki turda */ }
+  try {
+    const sinir = new Date(Date.now() - 3 * 86400000).toISOString();
+    const hatali = await db.oku(`planli_paylasimlar?durum=eq.hata&updated_at=gte.${encodeURIComponent(sinir)}&select=*&order=updated_at.desc&limit=10`);
+    const bakilacak = hatali.filter(p => p.meta?.kap && !p.meta?.yayin_kontrol).slice(0, 3);
+    for (const p of bakilacak) {
+      const meta = p.meta || {};
+      let s = ""; try { s = await durumu(meta.kap); } catch (e) { /* süresi dolmuş kapsayıcı */ }
+      if (s === "PUBLISHED") {
+        const m = await musteriBul(p.client_id);
+        const igId = p.ig_user_id || m?.ig_user_id;
+        if (igId) { await bitir(db, p, String(igId), meta, meta.kap, null); sonuc.push({ id: p.id, sonuc: "yayınlanmış bulundu, hak düşüldü" }); continue; }
+      }
+      await db.yaz(`planli_paylasimlar?id=eq.${p.id}`, "PATCH", { meta: { ...meta, yayin_kontrol: true } }); // updated_at değişmez
+    }
+  } catch (e) { /* sonraki turda */ }
+  return sonuc;
 }
 
 // Zamanı gelen (ya da hazırlanan) paylaşımları işler; id verilirse yalnızca onu
@@ -204,7 +280,7 @@ async function calistir({ id = null } = {}) {
       ...await db.oku(`planli_paylasimlar?durum=eq.hazirlaniyor&select=*&order=zaman.asc&limit=20`),
     ];
   if (!id) console.log(`planlayıcı kontrol ${simdi}: ${liste.length} paylaşım sırada`);
-  if (!liste.length) return [];
+  if (!liste.length) return id ? [] : onar(db, async (cid) => (await musterileriOku(db, `id=eq.${cid}`))[0]);
   const idler = [...new Set(liste.map(p => p.client_id))];
   const musteriler = await musterileriOku(db, `id=in.(${idler.join(",")})`);
   const sonuc = [];

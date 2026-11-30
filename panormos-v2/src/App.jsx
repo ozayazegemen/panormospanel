@@ -12552,6 +12552,20 @@ async function saveClientPrivate(clientId, { monthlyFee, socialPassword, yeni = 
   return hatalar.length ? hatalar.join(" · ") : null;
 }
 
+// Supabase tek sorguda en çok 1000 satır döndürür; tablo büyüyünce kayıtların bir kısmı sessizce eksik geliyordu
+// (planlayıcıdan yapılan paylaşım müşterinin hakkından düşmüş görünmüyordu). Sayfa sayfa hepsi okunur.
+async function tumSatirlar(tablo) {
+  const hepsi = [];
+  for (let i = 0; i < 40; i++) {
+    const { data, error } = await supabase.from(tablo).select('*').order('id').range(i * 1000, i * 1000 + 999);
+    if (error) return { data: hepsi.length ? hepsi : null, error };
+    hepsi.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return { data: hepsi, error: null };
+}
+const paylasimSatiri = (p) => ({ id: p.id, taskId: p.task_id, publisherId: p.publisher_id, platform: p.platform, contentType: p.content_type, quantity: p.quantity || 1, publishedAt: p.published_at });
+
 async function loadAllData() {
   const [
     { data: clientsRaw },
@@ -12568,11 +12582,11 @@ async function loadAllData() {
   ] = await Promise.all([
     supabase.from('clients').select('*'),
     supabase.from('staff').select('*'),
-    supabase.from('tasks').select('*'),
+    tumSatirlar('tasks'),
     supabase.from('posts').select('*'),
     supabase.from('invoices').select('*'),
-    supabase.from('media').select('*'),
-    supabase.from('publishes').select('*'),
+    tumSatirlar('media'),
+    tumSatirlar('publishes'),
     supabase.from('piece_jobs').select('*'),
     supabase.from('shoots').select('*'),
     supabase.from('client_finance').select('client_id,monthly_fee'),   // yalnızca finans yetkisi olana satır döner
@@ -12602,9 +12616,7 @@ async function loadAllData() {
     posts: (postsRaw || []).filter(p => p.client_id === c.id).map(p => ({
       id: p.id, date: p.date, platform: p.platform, type: p.type, title: p.title, status: p.status, description: p.description, approval: p.approval || 'pending', approvalNote: p.approval_note || '',
     })),
-    publishesList: (publishesRaw || []).filter(p => p.client_id === c.id).map(p => ({
-      id: p.id, taskId: p.task_id, publisherId: p.publisher_id, platform: p.platform, contentType: p.content_type, quantity: p.quantity || 1, publishedAt: p.published_at,
-    })),
+    publishesList: (publishesRaw || []).filter(p => p.client_id === c.id).map(paylasimSatiri),
     invoices: (invoicesRaw || []).filter(i => i.client_id === c.id).map(i => ({
       id: i.id, no: i.no, date: i.date, amount: i.amount, vat: i.vat, total: i.total, status: i.status, desc: i.description,
     })),
@@ -15129,6 +15141,26 @@ export default function App() {
     if (session && currentStaff) refreshData();
   }, [session, currentStaff]);
 
+  // Paylaşım kayıtlarını tazeler: planlayıcı paylaşımı sunucuda yapar, panel açıkken müşterinin hakkı
+  // sayfa yenilenmeden düşmüyordu. Planlayıcı bir paylaşım çıkınca ve panele geri dönülünce çağrılır.
+  const sonPaylasimYenileme = useRef(0);
+  const paylasimlariYenile = async () => {
+    sonPaylasimYenileme.current = Date.now();
+    const { data } = await tumSatirlar('publishes');
+    if (!data) return;
+    const esle = (cs) => cs.map(c => ({ ...c, publishesList: data.filter(p => p.client_id === c.id).map(paylasimSatiri) }));
+    setClients(esle);
+    setAllClients(esle);
+  };
+  useEffect(() => {
+    if (!session || !currentStaff) return;
+    const bak = () => { if (document.visibilityState === "visible" && Date.now() - sonPaylasimYenileme.current > 2 * 60 * 1000) paylasimlariYenile(); };
+    document.addEventListener("visibilitychange", bak);
+    window.addEventListener("focus", bak);
+    const t = setInterval(bak, 5 * 60 * 1000);
+    return () => { document.removeEventListener("visibilitychange", bak); window.removeEventListener("focus", bak); clearInterval(t); };
+  }, [session, currentStaff]);
+
   // Yönetici panele girdiğinde: otomatik açma açıksa ve bu hafta henüz açılmadıysa, haftanın görevlerini aç
   const autoTasksRan = useRef(false);
   useEffect(() => {
@@ -15345,7 +15377,7 @@ export default function App() {
         {page==="haber266"&&<Haber266Page perms={perms} currentStaff={currentStaff}/>}
         {page==="veteriner"&&<VeterinerPage/>}
         {page==="qrmenu"&&<QrMenuPage clients={allClients||clients}/>}
-        {page==="planlayici"&&<PlanlayiciPage clients={clients} currentStaff={currentStaff}/>}
+        {page==="planlayici"&&<PlanlayiciPage clients={clients} currentStaff={currentStaff} onPaylasildi={paylasimlariYenile}/>}
         {page==="reklamlar"&&<ReklamlarPage clients={clients} currentStaff={currentStaff}/>}
       </div>
     </div>
