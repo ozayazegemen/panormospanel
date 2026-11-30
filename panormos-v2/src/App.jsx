@@ -3448,14 +3448,13 @@ function weeklyTaskPlan(client, weekStart) {
 // Sorumlu: müşteriye özel biri seçildiyse o; yoksa görevin iş türünü yapan çalışan (Video → videocu, Tasarım → tasarımcı).
 async function createWeeklyTasks(clients, staff, weekStart) {
   const now = new Date().toISOString();
-  const yuk = {};
   const acilan = [];
   const rows = clients.flatMap(c => {
     const plan = weeklyTaskPlan(c, weekStart);
     if (plan.length) acilan.push(c.name);
     return plan.map(p => {
-      const kim = c.defaultAssignee || assigneeForType(p.type, staff, yuk);
-      if (kim) yuk[kim] = (yuk[kim] || 0) + 1;
+      // Kendiliğinden atama yapılmaz: listede bir kişi seçilmediyse görev atanmadan açılır
+      const kim = c.defaultAssignee || null;
       return { auto_ref: p.auto_ref, title: p.title, type: p.type, due_date: p.due_date, priority: "mid", col: "todo", client_id: c.id, assigned_to: kim || null, assigned_at: kim ? now : null };
     });
   });
@@ -3557,7 +3556,7 @@ function WeeklyTasksSetup({ clients, staff, tasks, onClose, onDone }) {
                 <div style={{ fontSize: 11, color: T.textMuted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{plan.length} görev · {plan.map(p => p.title.split(" · ").slice(1).join(" · ")).slice(0, 4).join(", ")}{plan.length > 4 ? "…" : ""}</div>
               </div>
               <select value={assignee[c.id] || ""} onChange={e => setAssignee(a => ({ ...a, [c.id]: e.target.value }))} style={{ background: T.bgInput, border: `1px solid ${T.border}`, borderRadius: 9, padding: "8px 10px", color: T.textPrimary, fontSize: 12.5 }}>
-                <option value="">Otomatik (iş türüne göre)</option>
+                <option value="">Atanmadı (kendim atayacağım)</option>
                 {staff.map(st => <option key={st.id} value={st.id}>Hepsi: {st.name}</option>)}
               </select>
             </div>
@@ -4007,7 +4006,7 @@ function TasksPage({tasks,setTasks,clients,staff,refreshData,currentStaff,perms}
     </div>
 
     <div style={{display:"flex",gap:8,marginBottom:16}}>
-      <Btn variant="primary" onClick={()=>{setModal(true);setForm({title:"",client:clients[0]?.name||"",assignee:staff[0]?.initials||"",type:"Tasarım",priority:"mid",due:"",assignedTo:assigneeForType("Tasarım",staff)||""});}}>+ Görev ekle</Btn>
+      <Btn variant="primary" onClick={()=>{setModal(true);setForm({title:"",client:clients[0]?.name||"",assignee:staff[0]?.initials||"",type:"Tasarım",priority:"mid",due:"",assignedTo:""});}}>+ Görev ekle</Btn>
       <Btn onClick={()=>{
         const colLabels={todo:"Yapılacak",inprogress:"Başlandı",review:"İncelemede",done:"Tamamlandı",revision:"Revize",approval:"Onaya Gönderildi",published:"Paylaşım Yapıldı"};
         const rows = tasks.map(t => ({
@@ -4347,8 +4346,8 @@ function TasksPage({tasks,setTasks,clients,staff,refreshData,currentStaff,perms}
         </div>
       </FormField>
       <FormField label="Müşteri"><Select value={form.client||""} onChange={e=>setForm(f=>({...f,client:e.target.value}))}>{clients.map(c=><option key={c.id}>{c.name}</option>)}</Select></FormField>
-      <FormField label="👤 Kime Atanacak (türe göre kendiliğinden seçilir, değiştirebilirsiniz)"><Select value={form.assignedTo||""} onChange={e=>setForm(f=>({...f,assignedTo:e.target.value,_elleAtandi:true}))}><option value="">Atanmadı</option>{staff.map(s=><option key={s.id} value={s.id}>{s.name} ({s.role})</option>)}</Select></FormField>
-      <FormField label="Tür"><Select value={form.type||"Tasarım"} onChange={e=>setForm(f=>({...f,type:e.target.value,assignedTo:f._elleAtandi?f.assignedTo:(assigneeForType(e.target.value,staff)||"")}))}>{TASK_TYPES.map(t=><option key={t}>{t}</option>)}</Select></FormField>
+      <FormField label="👤 Kime Atanacak"><Select value={form.assignedTo||""} onChange={e=>setForm(f=>({...f,assignedTo:e.target.value,_elleAtandi:true}))}><option value="">Atanmadı</option>{staff.map(s=><option key={s.id} value={s.id}>{s.name} ({s.role})</option>)}</Select></FormField>
+      <FormField label="Tür"><Select value={form.type||"Tasarım"} onChange={e=>setForm(f=>({...f,type:e.target.value}))}>{TASK_TYPES.map(t=><option key={t}>{t}</option>)}</Select></FormField>
       <FormField label="Öncelik"><Select value={form.priority||"mid"} onChange={e=>setForm(f=>({...f,priority:e.target.value}))}><option value="high">Yüksek</option><option value="mid">Orta</option><option value="low">Düşük</option></Select></FormField>
       <FormField label="Son tarih"><Input type="date" value={form.due||""} onChange={e=>setForm(f=>({...f,due:e.target.value}))} /></FormField>
       <div style={{background:T.bgInput,borderRadius:10,padding:"12px 14px",marginBottom:4}}>
@@ -5547,7 +5546,7 @@ function StaffPage({staff,setStaff,allStaff,perms}) {
       phone: form.phone || "",
       start_date: form.startDate || new Date().toLocaleDateString("tr-TR"),
       is_admin: form.is_admin || false,
-      perm_finance: form.perm_finance || false,
+      perm_finance: false,
       perm_manage_clients: form.perm_manage_clients || false,
       perm_manage_staff: form.perm_manage_staff || false,
       perm_accounting: form.perm_accounting || false,
@@ -5614,7 +5613,7 @@ function StaffPage({staff,setStaff,allStaff,perms}) {
       phone: editForm.phone || "",
       start_date: editForm.startDate || "",
       is_admin: editForm.is_admin || false,
-      perm_finance: editForm.perm_finance || false,
+      perm_finance: false,
       perm_manage_clients: editForm.perm_manage_clients || false,
       perm_manage_staff: editForm.perm_manage_staff || false,
       perm_accounting: editForm.perm_accounting || false,
@@ -5770,7 +5769,6 @@ function StaffPage({staff,setStaff,allStaff,perms}) {
         <div style={{display:"flex",flexDirection:"column",gap:8}}>
           <PermToggle label="👑 Yönetici (her şeyi görür ve yönetir)" checked={form.is_admin} onChange={()=>setForm(f=>({...f,is_admin:!f.is_admin}))} />
           {!form.is_admin && <>
-            <PermToggle label="💰 Müşteri Ücretleri (aylık paket, müşteri faturaları)" checked={form.perm_finance} onChange={()=>setForm(f=>({...f,perm_finance:!f.perm_finance}))} />
             <PermToggle label="🏢 Müşteri Yönetimi (ekleme, silme)" checked={form.perm_manage_clients} onChange={()=>setForm(f=>({...f,perm_manage_clients:!f.perm_manage_clients}))} />
             <PermToggle label="👥 Çalışan Yönetimi (ekleme, silme, yetki)" checked={form.perm_manage_staff} onChange={()=>setForm(f=>({...f,perm_manage_staff:!f.perm_manage_staff}))} />
           </>}
@@ -5809,7 +5807,6 @@ function StaffPage({staff,setStaff,allStaff,perms}) {
         <div style={{display:"flex",flexDirection:"column",gap:8}}>
           <PermToggle label="👑 Yönetici (her şeyi görür ve yönetir)" checked={editForm.is_admin} onChange={()=>setEditForm(f=>({...f,is_admin:!f.is_admin}))} />
           {!editForm.is_admin && <>
-            <PermToggle label="💰 Müşteri Ücretleri (aylık paket, müşteri faturaları)" checked={editForm.perm_finance} onChange={()=>setEditForm(f=>({...f,perm_finance:!f.perm_finance}))} />
             <PermToggle label="🏢 Müşteri Yönetimi (ekleme, silme)" checked={editForm.perm_manage_clients} onChange={()=>setEditForm(f=>({...f,perm_manage_clients:!f.perm_manage_clients}))} />
             <PermToggle label="👥 Çalışan Yönetimi (ekleme, silme, yetki)" checked={editForm.perm_manage_staff} onChange={()=>setEditForm(f=>({...f,perm_manage_staff:!f.perm_manage_staff}))} />
           </>}
@@ -5933,7 +5930,7 @@ async function raporPanelOzeti({ clients, staff, tasks, perms, totalRevenue, pai
   const kesilen = aylar.map(a => faturalar.filter(f => f.ay === a.k).reduce((t, f) => t + (Number(f.total) || 0), 0));
   const tahsil = aylar.map(a => faturalar.filter(f => f.ay === a.k && f.status === "paid").reduce((t, f) => t + (Number(f.total) || 0), 0));
   const kategoriler = Object.entries(clients.reduce((m, c) => { const k = c.category || "Diğer"; m[k] = (m[k] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]).slice(0, 8);
-  const ucretler = finans ? [...clients].filter(c => c.monthlyFee > 0).sort((a, b) => b.monthlyFee - a.monthlyFee).slice(0, 10) : [];
+  const ucretler = (finans && perms.finance) ? [...clients].filter(c => c.monthlyFee > 0).sort((a, b) => b.monthlyFee - a.monthlyFee).slice(0, 10) : [];
   const gorevDilim = [{ ad: "Tamamlandı", deger: doneTasks, renk: "#22B07D" }, { ad: "Yapılacak", deger: tasks.filter(t => t.col === "todo").length, renk: "#F25124" }, { ad: "Planlayıcıya yüklendi", deger: tasks.filter(t => t.col === "planlayici").length, renk: "#7B3FF2" }];
   const platformlar = Object.entries(clients.reduce((m, c) => { (c.platforms || []).forEach(p => { const ad = platformConfig[p]?.label || p; m[ad] = (m[ad] || 0) + 1; }); return m; }, {})).sort((a, b) => b[1] - a[1]);
   const bugunSatir = [...todayPublish.map(c => ["Paylaşım", c.name, (c.publishTimes || []).join(", ") || "—"]), ...todayShoot.map(c => ["Çekim", c.name, "—"])];
@@ -6810,7 +6807,7 @@ function getPerms(s) {
   const isAdmin = s.is_admin === true;
   return {
     isAdmin,
-    finance: isAdmin || s.perm_finance === true,       // Müşteri bazlı ücretler ve faturalar
+    finance: s._fiyatSahibi === true,       // Müşteri ücretleri ve faturaları: yalnızca panel sahibi (yetkiyle verilemez)
     manageClients: isAdmin || s.perm_manage_clients === true,  // Müşteri ekle/düzenle/sil
     manageStaff: isAdmin || s.perm_manage_staff === true,      // Çalışan ekle/düzenle/sil
     accounting: isAdmin,      // Muhasebe: sadece yönetici
@@ -15120,6 +15117,11 @@ export default function App() {
         }
       }
       if (row && row.deleted_at) row = null; // ayrılan çalışan giremez
+      // Müşteri fiyatlarını yalnızca panel sahibi görür (supabase/fiyat-yalnizca-sahip.sql). İşlev henüz kurulmadıysa yöneticiler görür.
+      if (row) {
+        const { data: fiyat, error: fErr } = await supabase.rpc('panel_fiyat_sahibi');
+        row = { ...row, _fiyatSahibi: fErr ? row.is_admin === true : fiyat === true };
+      }
       if (row) { setCurrentStaff(row); setAuthDenied(false); }
       else { setCurrentStaff(null); setAuthDenied(true); }
       setStaffResolving(false);
