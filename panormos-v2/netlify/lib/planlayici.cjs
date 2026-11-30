@@ -162,7 +162,7 @@ async function ilerlet(db, p, musteri, zorla = false) {
         // Dosyalar üçer üçer, aynı anda yüklenir ve her üçlüden sonra kaydedilir. Süre yetmezse kalanlar bir sonraki
         // turda (1 dk sonra) kaldığı yerden sürer. Eskiden 10 dosya sırayla yüklenirken işlev 30 sn'de kesiliyor,
         // hiçbir şey kaydedilmediği için her turda baştan başlıyor ve paylaşım hiç çıkmıyordu.
-        const hedef = dosyalar.slice(0, 10);
+        const hedef = dosyalar.slice(0, 20); // Instagram kaydırmalı paylaşımda en çok 20 dosya kabul eder
         const parcalar = Array.isArray(meta.parcalar) ? meta.parcalar.slice(0, hedef.length) : [];
         const deneme = (meta.deneme || 0) + 1;
         if (parcalar.length < hedef.length && deneme > EN_COK_DENEME) throw new Error("Kaydırmalı paylaşımın dosyaları Instagram'a yüklenemedi (çok kez denendi). Dosyaları küçültüp yeniden deneyin.");

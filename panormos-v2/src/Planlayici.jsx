@@ -299,7 +299,7 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
   const dosyaSec = (e) => {
     const yeni = [...e.target.files];
     e.target.value = "";
-    setForm(f => ({ ...f, yeniDosyalar: f.icerik_turu === "carousel" ? [...f.yeniDosyalar, ...yeni].slice(0, 10 - (f.dosyalar || []).length) : yeni.slice(0, 1), dosyalar: f.icerik_turu === "carousel" ? f.dosyalar : [] }));
+    setForm(f => ({ ...f, yeniDosyalar: f.icerik_turu === "carousel" ? [...f.yeniDosyalar, ...yeni].slice(0, Math.max(0, 20 - (f.dosyalar || []).length)) : yeni.slice(0, 1), dosyalar: f.icerik_turu === "carousel" ? f.dosyalar : [] }));
   };
   const cikar = (i) => {
     const eskiSayi = (form.dosyalar || []).length;
@@ -382,7 +382,7 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
     {h && <div style={{ fontSize: 12, padding: "8px 12px", borderRadius: 9, marginBottom: 14, background: h.kalan > 0 ? (T.greenDim || "rgba(45,190,108,.12)") : (T.redDim || "rgba(229,72,77,.12)"), color: h.kalan > 0 ? T.greenText : T.redText }}>
       {AYLAR[tarih.getMonth()]} ayı {turAdi(form.icerik_turu)} hakkı: {h.hak} · paylaşılan {h.paylasilan} · planlanan {h.planlanan} · <b>kalan {h.kalan}</b>{h.hak === 0 ? " (anlaşmada bu tür yok)" : ""}
     </div>}
-    <FormField label={form.icerik_turu === "carousel" ? "Dosyalar (2–10 görsel ya da video, sırayla)" : form.icerik_turu === "reels" ? "Video (dikey 9:16, en çok 15 dk)" : form.icerik_turu === "story" ? "Görsel ya da video (dikey 9:16, video en çok 60 sn)" : "Görsel ya da video"}>
+    <FormField label={form.icerik_turu === "carousel" ? "Dosyalar (2–20 görsel ya da video, sırayla)" : form.icerik_turu === "reels" ? "Video (dikey 9:16, en çok 15 dk)" : form.icerik_turu === "story" ? "Görsel ya da video (dikey 9:16, video en çok 60 sn)" : "Görsel ya da video"}>
       <input type="file" accept={kabul} multiple={form.icerik_turu === "carousel"} onChange={dosyaSec} style={{ fontSize: 12.5, color: T.textSecondary }} />
       {tumDosyalar.length > 0 && <div style={{ marginTop: 8 }}>{tumDosyalar.map((d, i) => <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: T.textPrimary, padding: "5px 8px", background: T.bgInput, borderRadius: 7, marginBottom: 4 }}>
         <span>{i + 1}. {d.tur === "video" ? "🎬" : "🖼️"} {d.ad}{d.dosya ? ` · ${(d.dosya.size / 1048576).toFixed(1)} MB` : ""}</span>
