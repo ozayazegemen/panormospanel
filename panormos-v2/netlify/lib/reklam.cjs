@@ -145,7 +145,7 @@ async function adimAt(db, r, musteri) {
     if (!meta.sayfa_id) meta.sayfa_id = sayfaId;
 
     if (adim === "kampanya") {
-      const j = await graph(`/${HESAP()}/campaigns`, { method: "POST", govde: { name: ad, objective: A.objective, status: "PAUSED", special_ad_categories: [], buying_type: "AUCTION" } });
+      const j = await graph(`/${HESAP()}/campaigns`, { method: "POST", govde: { name: ad, objective: A.objective, status: "PAUSED", special_ad_categories: [], buying_type: "AUCTION", is_adset_budget_sharing_enabled: false } }); // bütçe reklam setinde: Meta bu alanı zorunlu tutuyor (false = setler bütçe paylaşmaz)
       return guncelle(db, r.id, { meta: { ...meta, kampanya_id: j.id }, adim: "reklam_seti", hata: null });
     }
     if (adim === "reklam_seti") {
