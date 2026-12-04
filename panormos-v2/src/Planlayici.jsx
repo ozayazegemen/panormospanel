@@ -276,6 +276,25 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
   const [videoAdres, setVideoAdres] = useState("");
   const [videoSure, setVideoSure] = useState(0);
   const [kapakOnizleme, setKapakOnizleme] = useState("");
+  // Yüklenen dosyaların önizlemesi: düzenlerken neyin yüklendiği görünsün. Depodakiler için 1 saatlik bağlantı alınır,
+  // yeni seçilenler doğrudan bilgisayardan gösterilir.
+  const [onizleme, setOnizleme] = useState({}); // depo yolu → bağlantı ("" = açılamadı)
+  const yerelAdresler = useRef(new Map());
+  const yerelAdres = (f) => { const m = yerelAdresler.current; if (!m.has(f)) m.set(f, URL.createObjectURL(f)); return m.get(f); };
+  useEffect(() => () => { yerelAdresler.current.forEach(u => URL.revokeObjectURL(u)); }, []);
+  const eskiYollar = (form.dosyalar || []).map(d => d.yol).filter(Boolean).join("|");
+  useEffect(() => {
+    const eksik = eskiYollar.split("|").filter(y => y && onizleme[y] === undefined);
+    if (!eksik.length) return;
+    let iptal = false;
+    supabase.storage.from("planlayici").createSignedUrls(eksik, 3600).then(({ data }) => {
+      if (iptal) return;
+      const m = {}; eksik.forEach(y => { m[y] = ""; }); (data || []).forEach(x => { if (x.path && x.signedUrl) m[x.path] = x.signedUrl; });
+      setOnizleme(o => ({ ...o, ...m }));
+    }).catch(() => { if (!iptal) setOnizleme(o => ({ ...o, ...Object.fromEntries(eksik.map(y => [y, ""])) })); });
+    return () => { iptal = true; };
+  }, [eskiYollar]);
+  const onizlemeOrani = form.icerik_turu === "story" || form.icerik_turu === "reels" ? "9 / 16" : form.icerik_turu === "post" && tumDosyalar[0]?.tur === "video" ? "9 / 16" : "4 / 5";
   const kapakVideo = useRef(null);
   useEffect(() => {
     setVideoSure(0);
@@ -384,10 +403,16 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
     </div>}
     <FormField label={form.icerik_turu === "carousel" ? "Dosyalar (2–20 görsel ya da video, sırayla)" : form.icerik_turu === "reels" ? "Video (dikey 9:16, en çok 15 dk)" : form.icerik_turu === "story" ? "Görsel ya da video (dikey 9:16, video en çok 60 sn)" : "Görsel ya da video"}>
       <input type="file" accept={kabul} multiple={form.icerik_turu === "carousel"} onChange={dosyaSec} style={{ fontSize: 12.5, color: T.textSecondary }} />
-      {tumDosyalar.length > 0 && <div style={{ marginTop: 8 }}>{tumDosyalar.map((d, i) => <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: T.textPrimary, padding: "5px 8px", background: T.bgInput, borderRadius: 7, marginBottom: 4 }}>
-        <span>{i + 1}. {d.tur === "video" ? "🎬" : "🖼️"} {d.ad}{d.dosya ? ` · ${(d.dosya.size / 1048576).toFixed(1)} MB` : ""}</span>
-        <button onClick={() => cikar(i)} style={{ border: "none", background: "transparent", color: T.textMuted, cursor: "pointer" }}>✕</button>
-      </div>)}</div>}
+      {tumDosyalar.length > 0 && <div style={{ marginTop: 10, display: "grid", gridTemplateColumns: tumDosyalar.length > 1 ? "repeat(auto-fill, minmax(104px, 1fr))" : "minmax(0, 190px)", gap: 8 }}>{tumDosyalar.map((d, i) => { const u = d.dosya ? yerelAdres(d.dosya) : onizleme[d.yol]; return <div key={d.yol || i} style={{ position: "relative", borderRadius: 10, overflow: "hidden", background: "#000", border: `1px solid ${T.border}`, aspectRatio: onizlemeOrani }}>
+        {u ? (d.tur === "video"
+          ? <video src={u + (d.dosya ? "" : "#t=0.1")} muted playsInline controls={tumDosyalar.length === 1} preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+          : <img src={u} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />)
+          : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: "#bbb", padding: 6, textAlign: "center" }}>{d.eski && onizleme[d.yol] === "" ? "Önizleme açılamadı" : "Yükleniyor…"}</div>}
+        {tumDosyalar.length > 1 && <span style={{ position: "absolute", top: 5, left: 5, fontSize: 11, fontWeight: 800, color: "#fff", background: "rgba(0,0,0,.6)", borderRadius: 7, padding: "2px 7px" }}>{i + 1}</span>}
+        {d.tur === "video" && tumDosyalar.length > 1 && <span style={{ position: "absolute", bottom: 5, left: 5, fontSize: 10.5, color: "#fff", background: "rgba(0,0,0,.6)", borderRadius: 7, padding: "2px 6px" }}>video</span>}
+        <button type="button" onClick={() => cikar(i)} title={d.ad} style={{ position: "absolute", top: 5, right: 5, border: "none", borderRadius: 8, background: "rgba(0,0,0,.65)", color: "#fff", width: 24, height: 24, cursor: "pointer", fontSize: 12 }}>✕</button>
+      </div>; })}</div>}
+      {tumDosyalar.length > 0 && <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 6 }}>{tumDosyalar.length === 1 ? `${tumDosyalar[0].ad}${tumDosyalar[0].dosya ? ` · ${(tumDosyalar[0].dosya.size / 1048576).toFixed(1)} MB` : ""}` : `${tumDosyalar.length} dosya · numaralar paylaşım sırasıdır`}</div>}
     </FormField>
     {kapakOlur && <FormField label="Kapak fotoğrafı">
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
