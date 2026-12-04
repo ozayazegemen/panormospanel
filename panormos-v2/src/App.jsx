@@ -1,6 +1,8 @@
 import Site, { BlogSayfasi, QrMenuSayfasi } from "./Site.jsx";
 import QrMenu from "./QrMenu.jsx";
 import QrMenuPage from "./QrMenuPanel.jsx";
+import Kartvizit from "./Kartvizit.jsx";
+import KartvizitPage from "./KartvizitPanel.jsx";
 import PlanlayiciPage, { InstagramIstatistik, GorselStudyosu } from "./Planlayici.jsx";
 import ReklamlarPage from "./Reklamlar.jsx";
 import { QrMusteriGiris, QrMusteriPanelSayfa, QrMusteriKayit } from "./QrMusteri.jsx";
@@ -6849,6 +6851,7 @@ const NAV=[
   {id:"haber266",label:"266 Haber Masası",icon:"📰"},
   {id:"veteriner",label:"Veteriner Market",icon:"🐾"},
   {id:"qrmenu",label:"QR Menü",icon:"🍽️"},
+  {id:"kartvizit",label:"Kartvizit",icon:"🪪"},
   {id:"accounting",label:"Muhasebe",icon:"🧮"},
   {id:"inventory",label:"Envanter",icon:"🎒"},
   {id:"yearly",label:"Yıllık Özet",icon:"📊"},
@@ -6861,7 +6864,7 @@ const NAV_GROUPS = [
   { label: "", ids: ["dashboard"] },
   { label: "İş Takibi", ids: ["clients", "leads", "gorusmeler", "calendar", "shoots", "tasks", "planlayici", "reklamlar", "ideas"] },
   { label: "İçerik ve İletişim", ids: ["messages", "mail", "blog"] },
-  { label: "Ürünlerimiz", ids: ["qrmenu", "haber266", "veteriner", "emlakpanelim"] },
+  { label: "Ürünlerimiz", ids: ["qrmenu", "kartvizit", "haber266", "veteriner", "emlakpanelim"] },
   { label: "Finans", ids: ["pricing", "accounting", "yearly"] },
   { label: "Yönetim", ids: ["inventory", "staff"] },
 ];
@@ -6888,6 +6891,7 @@ const NAV_ICON_PATHS = {
   veteriner: <><circle cx="5.5" cy="9" r="2"/><circle cx="9.5" cy="5.2" r="2"/><circle cx="14.5" cy="5.2" r="2"/><circle cx="18.5" cy="9" r="2"/><path d="M12 11c-3 0-6 4.3-6 6.7 0 1.6 1.3 2.5 2.9 2.5 1.3 0 2-.8 3.1-.8s1.8.8 3.1.8c1.6 0 2.9-.9 2.9-2.5 0-2.4-3-6.7-6-6.7z"/></>,
   haber266: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 8h10M7 12h4M7 16h4M14 12h3v4h-3z" /></>,
   qrmenu: <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2M14 18v2h2M18 18h2v2" />,
+  kartvizit: <><rect x="3" y="5" width="18" height="14" rx="2.5" /><circle cx="8.5" cy="11" r="2" /><path d="M5.5 16c.5-1.600 1.600-2.300 3-2.300s2.500.7 3 2.300M14 10h4M14 13.500h4" /></>,
   accounting: <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01" /></>,
   inventory: <><path d="M3 8l9-5 9 5v8l-9 5-9-5z" /><path d="M3 8l9 5 9-5M12 13v8" /></>,
   yearly: <><path d="M3 17l6-6 4 4 8-8" /><path d="M15 7h6v6" /></>,
@@ -15036,7 +15040,7 @@ export default function App() {
 
   useEffect(() => {
     // Herkese açık sayfalarda (QR menü, blog) adrese panel sayfası eklenmesin
-    if (/^\/(m|blog|qr-menu|vet-giris|vet-panel)(\/|$)/.test(window.location.pathname)) return;
+    if (/^\/(m|k|blog|qr-menu|vet-giris|vet-panel)(\/|$)/.test(window.location.pathname)) return;
     localStorage.setItem('currentPage', page);
     if (window.location.hash.replace('#', '') !== page) {
       window.location.hash = page;
@@ -15231,6 +15235,9 @@ export default function App() {
     if (yeniAd) window.history.replaceState({}, "", `/m/${yeniAd}${window.location.search}`);
     return <QrMenu slug={yeniAd || qrYol[1]} />;
   }
+  // Dijital kartvizit: panormosmedya.com/k/<adres> (herkese açık; basılı kartvizitteki QR kod burayı açar)
+  const kvYol = window.location.pathname.match(/^\/k\/([a-z0-9-]+)\/?$/);
+  if (kvYol) return <Kartvizit slug={kvYol[1]} />;
   // QR Menü müşteri girişi: restoran/bar sahibi kendi menüsünü burada düzenler (panel personelinden ayrı)
   if (window.location.pathname === "/menu-giris") return <QrMusteriGiris />;
   if (window.location.pathname === "/menu-kayit") return <QrMusteriKayit />;
@@ -15379,6 +15386,7 @@ export default function App() {
         {page==="haber266"&&<Haber266Page perms={perms} currentStaff={currentStaff}/>}
         {page==="veteriner"&&<VeterinerPage/>}
         {page==="qrmenu"&&<QrMenuPage clients={allClients||clients}/>}
+        {page==="kartvizit"&&<KartvizitPage clients={clients}/>}
         {page==="planlayici"&&<PlanlayiciPage clients={clients} currentStaff={currentStaff} onPaylasildi={paylasimlariYenile}/>}
         {page==="reklamlar"&&<ReklamlarPage clients={clients} currentStaff={currentStaff}/>}
       </div>
