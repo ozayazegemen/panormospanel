@@ -5982,7 +5982,7 @@ function DashboardPage({clients, staff, tasks, setPage, perms, allClients, allSt
   const [billInvoices, setBillInvoices] = useState(null);
   useEffect(() => {
     if (!perms.accounting) return;
-    supabase.from('client_invoices').select('client_id,month_ref').then(({ data }) => setBillInvoices(data || []));
+    supabase.from('client_invoices').select('client_id,month_ref,invoice_date,uploaded_at,otomatik').then(({ data }) => setBillInvoices(data || []));
   }, []);
   const kesilecekler = perms.accounting && billInvoices ? invoiceDueAlerts(clients, billInvoices) : [];
 
@@ -9317,7 +9317,13 @@ function invoiceDueAlerts(clients, invoices) {
   const bugunStr = todayStr();
   const bugun = new Date(bugunStr + "T00:00:00");
   // Otomatik borç fatura sayılmaz: o ayın faturası yine kesilmeli
-  const faturali = new Set((invoices || []).filter(i => !i.otomatik).map(i => `${i.client_id}|${i.month_ref}`));
+  const gercek = (invoices || []).filter(i => !i.otomatik);
+  const faturali = new Set(gercek.map(i => `${i.client_id}|${i.month_ref}`));
+  // Faturanın "ait olduğu ay" kesildiği aydan farklı yazılmış olabilir (ör. Aralık'ta kesilen Kasım hizmeti faturası).
+  // Bu yüzden anlaşma gününün 10 gün öncesi ile 10 gün sonrası arasında kesilmiş / yüklenmiş fatura da o ayın faturası sayılır.
+  const tarihler = {};
+  gercek.forEach(i => { const t = String(i.invoice_date || i.uploaded_at || "").slice(0, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(t)) (tarihler[i.client_id] = tarihler[i.client_id] || []).push(t); });
+  const kaydir = (ymd, g) => { const d = new Date(ymd + "T00:00:00"); d.setDate(d.getDate() + g); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   const out = [];
   (clients || []).forEach(c => {
     const anlasma = String(c.agreementDate || "").slice(0, 10);
@@ -9334,6 +9340,8 @@ function invoiceDueAlerts(clients, invoices) {
       if (kalan > FATURA_UYARI_GUN || kalan < -FATURA_UYARI_SONRA) continue;
       const monthRef = fatGunu.slice(0, 7);
       if (faturali.has(`${c.id}|${monthRef}`)) continue;                            // o ayın faturası yüklenmiş
+      const alt = kaydir(fatGunu, -10), ust = kaydir(fatGunu, 10);
+      if ((tarihler[c.id] || []).some(t => t >= alt && t <= ust)) continue;         // anlaşma günü civarında fatura kesilmiş
       out.push({ client: c, date: fatGunu, monthRef, kalan });
     }
   });
@@ -12870,7 +12878,7 @@ function NotificationBell({ clients, tasks, perms, setPage, currentStaff }) {
         setEntries(e || []);
         const { data: p } = await supabase.from('client_payments').select('*');
         setPayments(p || []);
-        const { data: fi } = await supabase.from('client_invoices').select('client_id,month_ref');
+        const { data: fi } = await supabase.from('client_invoices').select('client_id,month_ref,invoice_date,uploaded_at,otomatik');
         setBillInvoices(fi || []);
       }
       const { data: l } = await supabase.from('leads').select('*').in('status', ['agreed', 'potential']);
