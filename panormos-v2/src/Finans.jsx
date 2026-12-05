@@ -261,15 +261,9 @@ const dagilim = (rows, alan = "type") => {
 // ═══════════════ GENEL DURUM ═══════════════
 // 05.12.2026: sade düzen. Sırasıyla: hızlı işlemler, dikkat isteyenler, dört ana rakam, hesaplar, son 6 ay,
 // alacaklar / ödenecekler, son hareketler. Hesap kuralları değişmedi (kasaHareketleri, musteriDurumlari).
-function donemAraligi(donem) {
-  const b = todayStr(); const y = Number(b.slice(0, 4)), m = Number(b.slice(5, 7));
-  const ay = (yy, mm) => { const ilk = new Date(yy, mm - 1, 1); return [ymdOf(ilk), ymdOf(new Date(ilk.getFullYear(), ilk.getMonth() + 1, 0))]; };
-  if (donem === "buay" || donem === "gecenay") {
-    const [bas, son] = ay(y, donem === "buay" ? m : m - 1);
-    return { bas, son, ad: `${TR_MONTHS[Number(bas.slice(5, 7)) - 1]} ${bas.slice(0, 4)}` };
-  }
-  const yil = donem === "buyil" ? String(y) : donem;
-  return { bas: `${yil}-01-01`, son: `${yil}-12-31`, ad: `${yil} yılı` };
+function donemAraligi(ay) {
+  const y = Number(ay.slice(0, 4)), m = Number(ay.slice(5, 7));
+  return { bas: `${ay}-01`, son: ymdOf(new Date(y, m, 0)), ad: monthRefLabel(ay) };
 }
 // Son aylarda hesaplara giren ve çıkan para, yan yana sütunlar
 function AylikGirenCikan({ aylar }) {
@@ -328,7 +322,7 @@ const DikkatSatiri = ({ renk, zemin, baslik, alt, dugme, onClick }) => (
 
 export function FinansOzet({ goTab }) {
   const { d, err, kurulumYok, yukle } = useFinVeri();
-  const [donem, setDonem] = useState("buay");
+  const [donem, setDonem] = useState(currentMonthRef());
   const [sahip, setSahip] = useState("sirket");
   const [kaydediliyor, setKaydediliyor] = useState(null);
   const [odemeSor, setOdemeSor] = useState(false);
@@ -381,8 +375,10 @@ export function FinansOzet({ goTab }) {
     const ids = new Set(borc.map(i => i.client_id));
     return { m, faturalanan: sumAmount(borc, "total"), tahsil: sumAmount(d.odemeler.filter(p => p.month_ref === m && ids.has(p.client_id))) };
   });
-  const buYil = bugun.slice(0, 4);
-  const eskiYillar = [...new Set([...d.hareketler.map(t => String(t.tx_date).slice(0, 4)), ...d.odemeler.map(p => String(p.payment_date || "").slice(0, 4))].filter(y => /^\d{4}$/.test(y) && y < buYil))].sort().reverse();
+  // Seçilen ayda kesilen faturalar (fatura tarihine göre; otomatik aylık borç fatura sayılmaz) ve alınan tahsilatlar (ödeme tarihine göre)
+  const ayFatura = d.faturalar.filter(i => !i.otomatik && String(i.invoice_date || i.uploaded_at || "").slice(0, 7) === donem);
+  const ayTahsilat = d.odemeler.filter(p => String(p.payment_date || "").slice(0, 7) === donem);
+  const ayListesi = [...new Set([buAy, ...d.faturalar.map(i => String(i.invoice_date || i.uploaded_at || "").slice(0, 7)), ...d.odemeler.map(p => String(p.payment_date || "").slice(0, 7)), ...tumHareket.map(r => (r.date || "").slice(0, 7))].filter(m => /^\d{4}-\d{2}$/.test(m) && m <= buAy))].sort().reverse();
   const dikkatVar = bagsiz.length || gecikenler.length || gecmisOdeme.length || yakinOdeme.length || kesilecek.length || d.hesaplar.length === 0;
   const baslikKucuk = { fontSize: 10.5, color: T.textMuted, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em" };
 
@@ -440,19 +436,31 @@ export function FinansOzet({ goTab }) {
         </div>}
       </Kart>
 
+      <div style={{ background: T.bgCard, border: `1.5px solid ${T.cardBorder}`, borderRadius: 18, boxShadow: T.shadow, borderTop: `5px solid ${T.indigo}`, padding: "18px 22px", marginBottom: 18 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <div style={{ ...baslikKucuk, marginRight: "auto" }}>Şu an hesaplarımda olan para</div>
+          {sahsiVar && <div style={{ width: 160 }}><Select value={sahip} onChange={e => setSahip(e.target.value)}><option value="sirket">Şirket hesapları</option><option value="sahsi">Şahsi hesaplar</option><option value="hepsi">Hepsi</option></Select></div>}
+        </div>
+        <div className="pm-sayi" style={{ fontSize: 40, fontWeight: 800, color: toplamKasa.bugun < 0 ? T.redText : T.indigoText || T.textPrimary, letterSpacing: "-0.02em", lineHeight: 1.15, marginTop: 6 }}>{fmtMoney(toplamKasa.bugun)}</div>
+        {kasalar.length > 0 && <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+          {kasalar.map(k => <div key={k.hesap.id} style={{ background: T.bgSurface, borderRadius: 10, padding: "8px 12px", minWidth: 150 }}>
+            <div style={{ fontSize: 11.5, color: T.textMuted }}>{k.hesap.name}</div>
+            <div className="pm-sayi" style={{ fontSize: 15, fontWeight: 800, color: k.bugun < 0 ? T.redText : T.textPrimary }}>{fmtMoney(k.bugun)}</div>
+          </div>)}
+        </div>}
+      </div>
+
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
-        <div style={{ fontSize: 15, fontWeight: 800, color: T.textPrimary, marginRight: "auto" }}>Para durumu · {donemAdi}</div>
-        <div style={{ width: 150 }}><Select value={donem} onChange={e => setDonem(e.target.value)}>
-          <option value="buay">Bu ay</option><option value="gecenay">Geçen ay</option><option value="buyil">Bu yıl</option>
-          {eskiYillar.map(y => <option key={y} value={y}>{y}</option>)}
+        <div style={{ fontSize: 15, fontWeight: 800, color: T.textPrimary, marginRight: "auto" }}>{donemAdi}{donem === buAy ? " (bu ay)" : ""}</div>
+        <div style={{ fontSize: 12.5, color: T.textMuted }}>Başka ay:</div>
+        <div style={{ width: 170 }}><Select value={donem} onChange={e => setDonem(e.target.value)}>
+          {ayListesi.map(m => <option key={m} value={m}>{monthRefLabel(m)}{m === buAy ? " (bu ay)" : ""}</option>)}
         </Select></div>
-        {sahsiVar && <div style={{ width: 160 }}><Select value={sahip} onChange={e => setSahip(e.target.value)}><option value="sirket">Şirket hesapları</option><option value="sahsi">Şahsi hesaplar</option><option value="hepsi">Hepsi</option></Select></div>}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 12, marginBottom: 12 }}>
-        <StatCard label="Şu an elimde olan" value={fmtMoney(toplamKasa.bugun)} color={T.indigoText || T.textPrimary} sub="Bütün hesapların bugünkü toplamı" />
-        <StatCard label="Giren para" value={fmtMoney(sumAmount(gelir))} color={T.greenText} sub={donemAdi} />
-        <StatCard label="Çıkan para" value={fmtMoney(sumAmount(gider))} color={T.redText} sub={donemAdi} />
-        <StatCard label={net >= 0 ? "Elde kalan (kâr)" : "Açık (zarar)"} value={fmtMoney(net)} color={net >= 0 ? T.greenText : T.redText} sub="Giren − çıkan" />
+        <StatCard label="Kestiğim fatura" value={fmtMoney(sumAmount(ayFatura, "total"))} color={T.textPrimary} sub={ayFatura.length ? `${ayFatura.length} fatura · KDV dahil` : "Bu ay fatura yüklenmedi"} />
+        <StatCard label="Tahsil ettiğim" value={fmtMoney(sumAmount(ayTahsilat))} color={T.greenText} sub={ayTahsilat.length ? `${ayTahsilat.length} ödeme alındı` : "Bu ay ödeme alınmadı"} />
+        <StatCard label="Harcadığım" value={fmtMoney(sumAmount(gider))} color={T.redText} sub="Hesaplardan çıkan para" />
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 12, marginBottom: 18 }}>
         {[
