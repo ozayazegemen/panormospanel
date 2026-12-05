@@ -7,7 +7,7 @@ import PlanlayiciPage, { InstagramIstatistik, GorselStudyosu } from "./Planlayic
 import ReklamlarPage from "./Reklamlar.jsx";
 import { QrMusteriGiris, QrMusteriPanelSayfa, QrMusteriKayit } from "./QrMusteri.jsx";
 import EmlakSms from "./EmlakSms.jsx";
-import { FinansOzet, FinansDurum, GiderFaturalari, Tekrarlananlar, KasaTransfer, kasaDefteriYaz, FinansRaporlar, FinansTanimlar, tekrarlananlariOlustur, OtomatikBorclandirma, borclandirmalariOlustur } from "./Finans.jsx";
+import { FinansOzet, FinansDurum, GiderFaturalari, Tekrarlananlar, KasaTransfer, kasaDefteriYaz, FinansRaporlar, FinansTanimlar, KasaHareketListesi, tekrarlananlariOlustur, OtomatikBorclandirma, borclandirmalariOlustur } from "./Finans.jsx";
 import { useState, useRef, useEffect, useMemo, Fragment } from "react";
 import { supabase, LOGIN_DAY_STORE, loginDayKey } from "./supabaseClient";
 import Login from "./Login";
@@ -9419,125 +9419,6 @@ function muhasebeHareketleri({ payments = [], incomes = [], expenses = [], entri
   return rows.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
 }
 
-// ═══════════════ MUHASEBE ÖZET ═══════════════
-function AccountingOverview({ clients, goTab }) {
-  const [d, setD] = useState(null);
-  const [err, setErr] = useState("");
-  const [period, setPeriod] = useState(currentMonthRef());
-  const [kind, setKind] = useState("all");
-
-  useEffect(() => {
-    (async () => {
-      const tables = ["client_payments", "company_incomes", "company_expenses", "accounting_entries", "piece_jobs", "client_invoices"];
-      const res = await Promise.all([...tables.map(t => supabase.from(t).select('*')), supabase.from('clients').select('id,name')]);
-      setErr(res.map((r, i) => (r.error ? `${tables[i] || "clients"}: ${r.error.message}` : "")).filter(Boolean).join(" · "));
-      const [payments, incomes, expenses, entries, pieceJobs, invoices, names] = res.map(r => r.data || []);
-      setD({ payments, incomes, expenses, entries, pieceJobs, invoices, names: Object.fromEntries(names.map(c => [c.id, c.name])) });
-    })();
-  }, []);
-
-  if (!d) return <div style={{ textAlign: "center", color: T.textMuted, padding: 30 }}>Yükleniyor...</div>;
-
-  const clientName = (id) => d.names[id] || clients.find(c => c.id === id)?.name || "Müşteri";
-  const all = muhasebeHareketleri({ ...d, clientName });
-  const ayi = (r) => (r.date || "").slice(0, 7);
-  const toplam = (rows, k) => sumAmount(rows.filter(r => r.kind === k));
-  const inPeriod = period === "all" ? all : all.filter(r => ayi(r) === period);
-  const income = toplam(inPeriod, "gelir");
-  const expense = toplam(inPeriod, "gider");
-  const net = income - expense;
-  const shown = kind === "all" ? inPeriod : inPeriod.filter(r => r.kind === kind);
-  const periodLabel = period === "all" ? "Tüm zamanlar" : monthRefLabel(period);
-
-  // Müşterilerden alacak ve ödenmeyi bekleyen giderler dönemden bağımsızdır
-  const ids = [...new Set([...d.payments, ...d.invoices].map(x => x.client_id))];
-  const receivable = ids.reduce((s, id) => s + cariHesapla(d.payments.filter(p => p.client_id === id), d.invoices.filter(i => i.client_id === id)).balance, 0);
-  const unpaidEntries = d.entries.filter(e => !e.is_paid);
-
-  const nowRef = currentMonthRef();
-  const periodOptions = [...new Set([nowRef, ...all.map(ayi).filter(Boolean)])].sort().reverse();
-  const lastMonths = [];
-  for (let i = 0; i < 6; i++) { const t = new Date(); t.setDate(1); t.setMonth(t.getMonth() - i); lastMonths.push(`${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}`); }
-
-  const exportRows = async () => {
-    const rows = shown.map(r => ({ "Tarih": r.date || "—", "Tür": r.kind === "gelir" ? "Gelir" : "Gider", "Kalem": r.type, "Açıklama": r.title, "Detay": r.sub || "—", "Tutar (₺)": r.kind === "gelir" ? r.amount : -r.amount }));
-    await exportPerfectExcel([{ name: "Hareketler", rows, title: `PANORMOS MEDYA — GELİR / GİDER HAREKETLERİ (${periodLabel})` }], `panormos-hareketler-${period === "all" ? "tumu" : period}.xlsx`);
-  };
-
-  const th = { textAlign: "right", padding: "6px 10px", fontSize: 11, color: T.textMuted, fontWeight: 600 };
-  const td = { textAlign: "right", padding: "7px 10px", fontSize: 13, borderTop: `1px solid ${T.border}`, whiteSpace: "nowrap" };
-
-  return (
-    <div>
-      {err && <div style={{ background: T.redDim, color: T.redText, padding: "10px 14px", borderRadius: 10, fontSize: 12, marginBottom: 14 }}>Bazı kayıtlar okunamadı, toplamlar eksik olabilir: {err}</div>}
-
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14, flexWrap: "wrap" }}>
-        <div style={{ width: 190 }}>
-          <Select value={period} onChange={e => setPeriod(e.target.value)}>
-            <option value="all">Tüm zamanlar</option>
-            {periodOptions.map(m => <option key={m} value={m}>{monthRefLabel(m)}{m === nowRef ? " (bu ay)" : ""}</option>)}
-          </Select>
-        </div>
-        <Btn variant="primary" onClick={() => goTab("cari", true)}>+ Müşteri Ödemesi</Btn>
-        <Btn onClick={() => goTab("harcamalar", true)}>+ Gider</Btn>
-        <Btn onClick={() => goTab("gelirler", true)}>+ Diğer Gelir</Btn>
-        <Btn onClick={() => goTab("giderler", true)}>+ SGK / Vergi / Maaş</Btn>
-      </div>
-
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 12, marginBottom: 18 }}>
-        <StatCard label="Gelir" value={fmtMoney(income)} color={T.greenText} sub={periodLabel} />
-        <StatCard label="Gider" value={fmtMoney(expense)} color={T.redText} sub={periodLabel} />
-        <StatCard label={net >= 0 ? "Net Kâr" : "Net Zarar"} value={fmtMoney(net)} color={net >= 0 ? T.greenText : T.redText} sub={periodLabel} />
-        <StatCard label="Müşterilerden Alacak" value={fmtMoney(receivable)} color={T.amberText} sub="Ödenmemiş faturalar" />
-        <StatCard label="Bekleyen Ödemeler" value={fmtMoney(sumAmount(unpaidEntries))} color={T.amberText} sub={`${unpaidEntries.length} kayıt · SGK / vergi / maaş`} />
-      </div>
-
-      <div style={{ background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: 12, padding: "12px 8px", marginBottom: 18, overflowX: "auto" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse" }}>
-          <thead><tr><th style={{ ...th, textAlign: "left" }}>SON 6 AY</th><th style={th}>GELİR</th><th style={th}>GİDER</th><th style={th}>NET</th></tr></thead>
-          <tbody>
-            {lastMonths.map(m => {
-              const rows = all.filter(r => ayi(r) === m);
-              const g = toplam(rows, "gelir"), x = toplam(rows, "gider");
-              return (
-                <tr key={m} onClick={() => setPeriod(m)} style={{ cursor: "pointer", background: m === period ? T.bgSurface : "transparent" }}>
-                  <td style={{ ...td, textAlign: "left", color: T.textPrimary, fontWeight: 600 }}>{monthRefLabel(m)}</td>
-                  <td style={{ ...td, color: T.greenText }}>{fmtMoney(g)}</td>
-                  <td style={{ ...td, color: T.redText }}>{fmtMoney(x)}</td>
-                  <td style={{ ...td, color: g - x >= 0 ? T.greenText : T.redText, fontWeight: 700 }}>{fmtMoney(g - x)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: T.textPrimary, marginRight: "auto" }}>Tüm Hareketler · {periodLabel} ({shown.length})</div>
-        {[["all", "Tümü"], ["gelir", "Gelir"], ["gider", "Gider"]].map(([id, l]) => (
-          <button key={id} onClick={() => setKind(id)} style={{ fontSize: 12, padding: "6px 12px", borderRadius: 8, background: kind === id ? T.amber : T.bgInput, color: kind === id ? T.white : T.textSecondary, border: `1px solid ${kind === id ? T.amber : T.border}`, cursor: "pointer" }}>{l}</button>
-        ))}
-        <Btn onClick={exportRows} style={{ background: T.greenDim, color: T.greenText }}>📊 Excel</Btn>
-      </div>
-      {shown.length === 0 ? (
-        <div style={{ textAlign: "center", color: T.textMuted, padding: 30 }}>{periodLabel} için kayıt yok. Başka bir dönem seçin ya da yukarıdaki düğmelerle kayıt ekleyin.</div>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          {shown.map(r => (
-            <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 16px", background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: 10, borderLeft: `3px solid ${r.kind === "gelir" ? T.green : T.red}` }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: T.textPrimary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.title || r.type}</div>
-                <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2 }}>{r.type} · {r.date ? new Date(r.date + "T00:00:00").toLocaleDateString("tr-TR") : "tarih yok"}{r.sub ? " · " + r.sub : ""}</div>
-              </div>
-              <div style={{ fontSize: 15, fontWeight: 700, color: r.kind === "gelir" ? T.greenText : T.redText, whiteSpace: "nowrap" }}>{r.kind === "gelir" ? "+" : "−"}{fmtMoney(r.amount)}</div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 // ═══════════════ MUHASEBE ANA SAYFA ═══════════════
 // Müşterilerin anlaşma tarihleri: anlaşma günü, bir sonraki yenileme (fatura ve görev yenileme günü) ve kalan gün
 function AgreementDatesModal({ clients, onClose }) {
@@ -9592,22 +9473,44 @@ function AgreementDatesModal({ clients, onClose }) {
   );
 }
 
-// Muhasebe menüsü Apsiyon düzeninde gruplanır (27.10.2026): Özet · Finans · Banka · Raporlar · Tanımlar · Personel · Belgeler.
-// Yeni bölümler Finans.jsx'te; eski sekmeler (cari, giderler, gelirler, SGK, banka, izin, takvim, belgeler) aynen kullanılır.
+// Muhasebe menüsü (05.12.2026 sadeleştirildi): paranın yönüne göre gruplanır, her alt bölümün ne işe yaradığı altında yazar.
+// Bölümlerin kendisi aynı; yalnızca adlar ve yerleşim değişti. Yeni bölümler Finans.jsx'te.
 const MUHASEBE_GRUPLARI = [
-  { id: "ozet", lbl: "📊 Özet" },
-  { id: "finans", lbl: "💼 Finans", alt: [["durum", "Müşterilere Göre Durum"], ["borc", "Otomatik Borçlandırma"], ["cari", "Tahsilat ve Müşteri Cari"], ["gfatura", "Gider Faturaları"], ["harcamalar", "Diğer Giderler"], ["gelirler", "Diğer Gelirler"], ["giderler", "SGK / Vergi / Maaş"], ["tekrar", "Tekrarlanan Giderler"], ["transfer", "Kasa Transferi"], ["hareketler", "Tüm Hareketler"]] },
+  { id: "ozet", lbl: "📊 Genel Durum" },
+  { id: "gelir", lbl: "💰 Para Girişi", alt: [
+    ["cari", "Tahsilat ve Müşteri Hesapları", "Müşteriden para geldiğinde buraya yazılır. Her müşterinin faturaları, ödemeleri ve kalan borcu da burada; fatura yükleme ve WhatsApp hatırlatması da buradan."],
+    ["durum", "Kim Ne Kadar Borçlu", "Bütün müşterilerin borcu tek listede. Hesap dökümü, ihtar yazısı ve borçsuzluk belgesi buradan alınır."],
+    ["borc", "Aylık Otomatik Borç", "Faturası henüz yüklenmemiş olsa bile, her ay müşterinin hesabına aylık ücretini kendiliğinden borç yazan kurallar."],
+    ["gelirler", "Diğer Gelirler", "Müşteri ödemesi dışında kalan gelirler: tek seferlik iş, iade, faiz gibi."],
+  ] },
+  { id: "gider", lbl: "💸 Para Çıkışı", alt: [
+    ["gfatura", "Gider Faturaları", "Bize kesilen faturalar: kira, yazılım, reklam, tedarikçi. Peşin ödenen de, vadesi sonra gelen de buraya girilir."],
+    ["giderler", "Maaş / SGK / Vergi", "Çalışan maaşları, maaş avansları, SGK primleri ve vergiler. Ödendi işaretlenince hesaptan düşer."],
+    ["harcamalar", "Küçük Harcamalar", "Yakıt, yemek, market gibi fişle yapılan günlük harcamalar."],
+    ["tekrar", "Her Ay Tekrarlananlar", "Kira, abonelik gibi her ay aynı gelen giderler. Bir kez tanımlanır, panel her ay kendisi ekler."],
+  ] },
+  { id: "kasa", lbl: "🏦 Kasa ve Banka", alt: [
+    ["hesaplar", "Hesaplarım", "Banka hesapları, kredi kartları ve nakit kasa. Her birinin bakiyesi buradan izlenir ve düzeltilir."],
+    ["transfer", "Hesaplar Arası Aktarma", "Kendi hesaplarınız arasında yer değiştiren para: bankadan nakit çekme, kredi kartı borcu ödeme. Gelir ya da gider sayılmaz."],
+    ["hareketler", "Tüm Hareketler", "Hesaplara giren ve çıkan bütün para, tarih sırasıyla. Ay, hesap ve türe göre süzülür, Excel'e aktarılır."],
+  ] },
   { id: "raporlar", lbl: "📈 Raporlar" },
-  { id: "tanimlar", lbl: "🗂️ Tanımlar", alt: [["kasa", "Kasa ve Banka"], ["cari", "Tedarikçiler"], ["kalem", "Gelir / Gider Kalemleri"]] },
-  { id: "personel", lbl: "👥 Personel", alt: [["izin", "Personel İzinleri"], ["takvim", "Ödeme Takvimi"]] },
+  { id: "personel", lbl: "👥 Personel", alt: [
+    ["izin", "Personel İzinleri", "Çalışanların izin günleri."],
+    ["takvim", "Ödeme Takvimi", "Maaş, SGK ve vergi ödeme günleri takvimde."],
+  ] },
   { id: "belgeler", lbl: "📄 Belgeler" },
+  { id: "ayarlar", lbl: "⚙️ Ayarlar", alt: [
+    ["tedarikci", "Tedarikçiler", "Fatura aldığınız firmalar. Gider faturası girerken listeden seçilir."],
+    ["kalem", "Gelir / Gider Kalemleri", "Raporlarda paranın nereye gittiğini gösteren başlıklar (kira, yazılım, reklam…)."],
+  ] },
 ];
 function AccountingPage({ clients, staff, perms }) {
   const [grup, setGrup] = useState("ozet");
-  const [altlar, setAltlar] = useState({ finans: "durum", tanimlar: "kasa", personel: "izin" });
+  const [altlar, setAltlar] = useState({ gelir: "cari", gider: "gfatura", kasa: "hesaplar", personel: "izin", ayarlar: "tedarikci" });
   const [anlasmaAcik, setAnlasmaAcik] = useState(false);
   const [yenile, setYenile] = useState(0);
-  // "+ Gider Faturası" gibi düğmeler ilgili bölüme gidip ekleme penceresini doğrudan açar
+  // "Para aldım" gibi düğmeler ilgili bölüme gidip ekleme penceresini doğrudan açar
   const [autoAdd, setAutoAdd] = useState(null);
   const goTab = (g, alt = null, ekle = false) => {
     setGrup(g);
@@ -9630,47 +9533,51 @@ function AccountingPage({ clients, staff, perms }) {
   }
   const aktifGrup = MUHASEBE_GRUPLARI.find(g => g.id === grup);
   const alt = altlar[grup];
+  const aktifAlt = aktifGrup?.alt?.find(x => x[0] === alt);
   const ekle = (k) => autoAdd === k;
-  // Eski Özet'in düğmeleri (goTab("cari", true) gibi) Finans altındaki sekmelere gider
-  const eskiGoTab = (t, e = false) => goTab("finans", t, e);
   return (
     <div key={yenile}>
-      <div style={{ display: "flex", gap: 4, marginBottom: aktifGrup?.alt ? 10 : 20, flexWrap: "wrap", borderBottom: `1px solid ${T.border}`, paddingBottom: 2 }}>
+      <div style={{ display: "flex", gap: 4, marginBottom: aktifGrup?.alt ? 12 : 20, flexWrap: "wrap", borderBottom: `1px solid ${T.border}`, paddingBottom: 2 }}>
         {MUHASEBE_GRUPLARI.map(g => {
           const active = grup === g.id;
           return <button key={g.id} onClick={() => goTab(g.id)} style={{
-            fontSize: 13, fontWeight: active ? 600 : 400, padding: "9px 16px", borderRadius: "8px 8px 0 0",
-            color: active ? T.amberText : T.textMuted, background: active ? T.bgCard : "transparent",
+            fontSize: 13.5, fontWeight: active ? 700 : 500, padding: "10px 16px", borderRadius: "8px 8px 0 0",
+            color: active ? T.amberText : T.textSecondary, background: active ? T.bgCard : "transparent",
             border: "none", borderBottom: `2px solid ${active ? T.amber : "transparent"}`, cursor: "pointer", whiteSpace: "nowrap",
           }}>{g.lbl}</button>;
         })}
         <div style={{ marginLeft: "auto", paddingBottom: 6 }}><Btn onClick={() => setAnlasmaAcik(true)}>🤝 Anlaşma Tarihleri</Btn></div>
       </div>
-      {aktifGrup?.alt && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 18 }}>
+      {aktifGrup?.alt && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
         {aktifGrup.alt.map(([id, ad]) => <button key={id} onClick={() => goTab(grup, id)} style={{ fontSize: 12.5, padding: "7px 13px", borderRadius: 9, cursor: "pointer", fontWeight: alt === id ? 700 : 500, background: alt === id ? T.amber : T.bgInput, color: alt === id ? T.white : T.textSecondary, border: `1px solid ${alt === id ? T.amber : T.border}` }}>{ad}</button>)}
       </div>}
+      {aktifAlt?.[2] && <div style={{ fontSize: 12.5, color: T.textSecondary, background: T.bgSurface, borderRadius: 10, padding: "9px 14px", marginBottom: 18, lineHeight: 1.55 }}><b style={{ color: T.textPrimary }}>{aktifAlt[1]}:</b> {aktifAlt[2]}</div>}
       {anlasmaAcik && <AgreementDatesModal clients={clients} onClose={() => setAnlasmaAcik(false)} />}
       {grup === "ozet" && <FinansOzet goTab={goTab} />}
-      {grup === "finans" && <>
+      {grup === "gelir" && <>
+        {alt === "cari" && <AccountingCari clients={clients} autoAdd={ekle("cari")} />}
         {alt === "durum" && <FinansDurum />}
         {alt === "borc" && <OtomatikBorclandirma />}
-        {alt === "cari" && <AccountingCari clients={clients} autoAdd={ekle("cari")} />}
-        {alt === "gfatura" && <GiderFaturalari autoAdd={ekle("gfatura")} />}
-        {alt === "harcamalar" && <AccountingSpending autoAdd={ekle("harcamalar")} />}
         {alt === "gelirler" && <AccountingIncome autoAdd={ekle("gelirler")} />}
-        {alt === "giderler" && <AccountingExpenses staff={staff} autoAdd={ekle("giderler")} />}
-        {alt === "tekrar" && <Tekrarlananlar />}
-        {alt === "transfer" && <KasaTransfer autoAdd={ekle("transfer")} />}
-        {alt === "hareketler" && <AccountingOverview clients={clients} goTab={eskiGoTab} />}
       </>}
-      {grup === "banka" && <AccountingBank staff={staff} />}
+      {grup === "gider" && <>
+        {alt === "gfatura" && <GiderFaturalari autoAdd={ekle("gfatura")} />}
+        {alt === "giderler" && <AccountingExpenses staff={staff} autoAdd={ekle("giderler")} />}
+        {alt === "harcamalar" && <AccountingSpending autoAdd={ekle("harcamalar")} />}
+        {alt === "tekrar" && <Tekrarlananlar />}
+      </>}
+      {grup === "kasa" && <>
+        {alt === "hesaplar" && <FinansTanimlar alt="kasa" />}
+        {alt === "transfer" && <KasaTransfer autoAdd={ekle("transfer")} />}
+        {alt === "hareketler" && <KasaHareketListesi />}
+      </>}
       {grup === "raporlar" && <FinansRaporlar />}
-      {grup === "tanimlar" && <FinansTanimlar alt={alt} />}
       {grup === "personel" && <>
         {alt === "izin" && <AccountingLeave staff={staff} />}
         {alt === "takvim" && <AccountingCalendar staff={staff} />}
       </>}
       {grup === "belgeler" && <AccountingDocuments />}
+      {grup === "ayarlar" && <FinansTanimlar alt={alt === "tedarikci" ? "cari" : "kalem"} />}
     </div>
   );
 }
@@ -11312,7 +11219,7 @@ function AccountingCari({ clients, autoAdd = false }) {
     if (saving) return;
     if (!form.client_id || !form.amount) { swalAlert("Müşteri ve tutar zorunlu"); return; }
     if (!form.method) { swalAlert("Ödeme yöntemini seçin: nakit, kredi kartı, EFT / havale ya da çek."); return; }
-    if (!form.bank_account_id) { swalAlert("Paranın hangi hesaba geldiğini seçmeden tahsilat kaydedilemez.\n\n\"Hangi hesaba geldi?\" kısmından kasayı ya da bankayı seçin. Nakit aldıysanız Nakit Kasa; listede yoksa Tanımlar > Kasa ve Banka'dan ekleyin."); return; }
+    if (!form.bank_account_id) { swalAlert("Paranın hangi hesaba geldiğini seçmeden tahsilat kaydedilemez.\n\n\"Hangi hesaba geldi?\" kısmından kasayı ya da bankayı seçin. Nakit aldıysanız Nakit Kasa; listede yoksa Kasa ve Banka > Hesaplarım'dan ekleyin."); return; }
     const secilenFatura = form.invoice_id ? acikFaturalar(form.client_id).find(i => String(i.id) === String(form.invoice_id)) : null;
     setSaving(true);
     const yeni = {
@@ -11596,7 +11503,7 @@ function AccountingCari({ clients, autoAdd = false }) {
             </Select>
             {form.bank_account_id
               ? <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 6 }}>Ödeme kaydedilince {bankaAdi(form.bank_account_id)} hesabına giriş olarak işlenir; Özet'teki kasa bakiyesi o anda güncellenir.</div>
-              : <div style={{ fontSize: 11.5, color: T.redText, marginTop: 6 }}>Hesap seçilmeden tahsilat kaydedilmez. {form.method === "nakit" && !bankalar.some(b => b.kind === "nakit") ? "Nakit kasa tanımlı değil: Tanımlar > Kasa ve Banka'dan \"Nakit Kasa\" ekleyin." : ""}</div>}
+              : <div style={{ fontSize: 11.5, color: T.redText, marginTop: 6 }}>Hesap seçilmeden tahsilat kaydedilmez. {form.method === "nakit" && !bankalar.some(b => b.kind === "nakit") ? "Nakit kasa tanımlı değil: Kasa ve Banka > Hesaplarım'dan \"Nakit Kasa\" ekleyin." : ""}</div>}
           </FormField>
           <FormField label="Not"><Input placeholder="İsteğe bağlı" value={form.notes || ""} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} /></FormField>
           <ModalActions onClose={() => setModal(false)} onSave={savePayment} saveLabel={saving ? "Kaydediliyor..." : "Kaydet"} />
@@ -15398,7 +15305,7 @@ export default function App() {
 export {
   Btn, Select, Input, Textarea, Modal, FormField, StatCard, ModalActions, fmtMoney, sumAmount, todayStr, ymdOf,
   TR_MONTHS, monthRefLabel, currentMonthRef, exportPerfectExcel, downloadPdfFromHTML, PRINT_STYLES, footerHTML,
-  cariHesapla, muhasebeHareketleri, invoiceDueDate, printClientStatement, bankNorm, bankCatLabel, swalAlert, swalConfirm, panelFetch,
+  cariHesapla, muhasebeHareketleri, invoiceDueDate, invoiceDueAlerts, invoiceDueLabel, printClientStatement, bankNorm, bankCatLabel, swalAlert, swalConfirm, panelFetch,
   raporHTML, raporKapak, raporKPI, raporBolum, raporIkili, raporKutu, raporTablo, raporVurgular, grafikCubuk, grafikCizgi, grafikHalka, grafikYatayCubuk, grafikIlerleme,
   rSayi, rKisa, rKacis, rDegisim, RAPOR_PALET, loadQuoteSettings, openPrintWindow, openPreviewWindow,
 };
