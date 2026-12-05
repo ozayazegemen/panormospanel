@@ -182,6 +182,13 @@ export function KartvizitGorunum({ k, onizleme = false }) {
 export default function Kartvizit({ slug }) {
   const [k, setK] = useState(undefined); // undefined: yükleniyor, null: bulunamadı
   useEffect(() => {
+    // Panel html/body'ye taşma kilidi koyuyor (index.html): kartvizit sayfası aşağı kaydırılabilsin
+    const html = document.documentElement, body = document.body, root = document.getElementById("root");
+    html.style.height = "auto"; html.style.overflow = "auto";
+    body.style.height = "auto"; body.style.overflow = "auto"; body.style.position = "static";
+    if (root) { root.style.height = "auto"; root.style.overflow = "visible"; }
+  }, []);
+  useEffect(() => {
     let iptal = false;
     supabase.from("kartvizitler").select("*").eq("slug", slug).eq("aktif", true).maybeSingle().then(({ data }) => {
       if (iptal) return;
