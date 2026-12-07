@@ -8257,21 +8257,76 @@ const LEAD_STATUS = {
 };
 
 // ── Yeni müşteri bulma: sektör ve bölgeye göre işletme listesi (OpenStreetMap açık verisi, ücretsiz) ──
+// grup: listede başlık; label: Google aramasında da kullanılır (kısa ve aranır yaz); q: Google sonuç vermezse açık harita etiketleri
 const LEAD_SECTORS = [
-  { id: "kafe", label: "Kafe / Restoran", q: ['["amenity"~"^(cafe|restaurant|fast_food|bar|pub)$"]'] },
-  { id: "pastane", label: "Pastane / Fırın", q: ['["shop"~"^(bakery|pastry|confectionery)$"]'] },
-  { id: "guzellik", label: "Kuaför / Güzellik", q: ['["shop"~"^(hairdresser|beauty|cosmetics)$"]'] },
-  { id: "saglik", label: "Diş / Klinik / Sağlık", q: ['["amenity"~"^(dentist|clinic|doctors|veterinary)$"]', '["healthcare"]'] },
-  { id: "emlak", label: "Emlak Ofisi", q: ['["office"="estate_agent"]', '["shop"="estate_agent"]'] },
-  { id: "otel", label: "Otel / Konaklama", q: ['["tourism"~"^(hotel|guest_house|motel|hostel|apartment)$"]'] },
-  { id: "giyim", label: "Giyim / Mağaza", q: ['["shop"~"^(clothes|shoes|boutique|jewelry|bag|fashion_accessories)$"]'] },
-  { id: "spor", label: "Spor Salonu / Stüdyo", q: ['["leisure"~"^(fitness_centre|sports_centre|dance)$"]'] },
-  { id: "oto", label: "Oto Galeri / Servis", q: ['["shop"~"^(car|car_repair|car_parts|motorcycle)$"]'] },
-  { id: "mobilya", label: "Mobilya / Ev Dekorasyon", q: ['["shop"~"^(furniture|interior_decoration|kitchen|houseware)$"]'] },
-  { id: "egitim", label: "Kurs / Özel Okul", q: ['["amenity"~"^(school|language_school|driving_school|kindergarten|music_school|college)$"]'] },
-  { id: "optik", label: "Optik / Eczane", q: ['["shop"="optician"]', '["amenity"="pharmacy"]'] },
-  { id: "ofis", label: "Avukat / Muhasebe / Sigorta", q: ['["office"~"^(lawyer|accountant|insurance|tax_advisor)$"]'] },
-  { id: "cicek", label: "Çiçekçi / Hediyelik", q: ['["shop"~"^(florist|gift)$"]'] },
+  // Yeme içme
+  { id: "kafe", grup: "Yeme İçme", label: "Kafe / Restoran", q: ['["amenity"~"^(cafe|restaurant|fast_food|bar|pub)$"]'] },
+  { id: "kahve", grup: "Yeme İçme", label: "Kahveci / Kahve Dükkanı", q: ['["amenity"="cafe"]["cuisine"~"coffee"]', '["shop"="coffee"]'] },
+  { id: "pastane", grup: "Yeme İçme", label: "Pastane / Fırın", q: ['["shop"~"^(bakery|pastry|confectionery)$"]'] },
+  { id: "balik", grup: "Yeme İçme", label: "Balık Restoranı", q: ['["amenity"="restaurant"]["cuisine"~"seafood|fish"]'] },
+  { id: "kebap", grup: "Yeme İçme", label: "Kebapçı / Döner / Lokanta", q: ['["amenity"~"^(restaurant|fast_food)$"]["cuisine"~"kebab|turkish|doner"]'] },
+  { id: "bar", grup: "Yeme İçme", label: "Bar / Meyhane / Pub", q: ['["amenity"~"^(bar|pub|biergarten)$"]'] },
+  { id: "dondurma", grup: "Yeme İçme", label: "Dondurmacı / Tatlıcı", q: ['["amenity"="ice_cream"]', '["shop"~"^(ice_cream|confectionery)$"]'] },
+  { id: "gida", grup: "Yeme İçme", label: "Şarküteri / Peynirci / Kuruyemiş", q: ['["shop"~"^(deli|cheese|nuts|dairy|butcher|greengrocer|spices)$"]'] },
+  { id: "catering", grup: "Yeme İçme", label: "Catering / Yemek Firması", q: ['["craft"="caterer"]', '["shop"="catering"]'] },
+  { id: "dugun", grup: "Yeme İçme", label: "Düğün Salonu / Davet Mekanı", q: ['["amenity"~"^(events_venue|conference_centre)$"]', '["name"~"[Dd]üğün|[Dd]avet"]'] },
+  // Güzellik ve sağlık
+  { id: "guzellik", grup: "Güzellik / Sağlık", label: "Kuaför / Güzellik Salonu", q: ['["shop"~"^(hairdresser|beauty|cosmetics)$"]'] },
+  { id: "berber", grup: "Güzellik / Sağlık", label: "Berber / Erkek Kuaförü", q: ['["shop"="hairdresser"]["male"="yes"]', '["shop"="barber"]', '["name"~"[Bb]erber"]'] },
+  { id: "estetik", grup: "Güzellik / Sağlık", label: "Estetik / Lazer / Cilt Bakım", q: ['["shop"="beauty"]', '["amenity"="clinic"]["healthcare:speciality"~"plastic|dermatology"]'] },
+  { id: "tirnak", grup: "Güzellik / Sağlık", label: "Tırnak / Kirpik Stüdyosu", q: ['["shop"="beauty"]["beauty"~"nails|lashes"]'] },
+  { id: "dis", grup: "Güzellik / Sağlık", label: "Diş Kliniği", q: ['["amenity"="dentist"]', '["healthcare"="dentist"]'] },
+  { id: "saglik", grup: "Güzellik / Sağlık", label: "Doktor / Özel Klinik", q: ['["amenity"~"^(clinic|doctors)$"]', '["healthcare"~"^(clinic|doctor)$"]'] },
+  { id: "fizik", grup: "Güzellik / Sağlık", label: "Fizik Tedavi / Diyetisyen / Psikolog", q: ['["healthcare"~"^(physiotherapist|psychotherapist|nutrition_counselling)$"]'] },
+  { id: "veteriner", grup: "Güzellik / Sağlık", label: "Veteriner / Pet Shop", q: ['["amenity"="veterinary"]', '["shop"="pet"]'] },
+  { id: "optik", grup: "Güzellik / Sağlık", label: "Optik / Eczane", q: ['["shop"="optician"]', '["amenity"="pharmacy"]'] },
+  // Spor ve eğlence
+  { id: "spor", grup: "Spor / Eğlence", label: "Spor Salonu / Fitness", q: ['["leisure"~"^(fitness_centre|sports_centre)$"]'] },
+  { id: "pilates", grup: "Spor / Eğlence", label: "Pilates / Yoga / Dans Stüdyosu", q: ['["leisure"="dance"]', '["sport"~"yoga|pilates"]'] },
+  { id: "halisaha", grup: "Spor / Eğlence", label: "Halı Saha / Spor Tesisi", q: ['["leisure"="pitch"]["name"]', '["leisure"="sports_centre"]'] },
+  { id: "cocuk", grup: "Spor / Eğlence", label: "Çocuk Oyun Alanı / Parti Evi", q: ['["leisure"="playground"]["name"]', '["amenity"="childcare"]'] },
+  { id: "eglence", grup: "Spor / Eğlence", label: "Eğlence / Bowling / Escape Room", q: ['["leisure"~"^(amusement_arcade|bowling_alley|escape_game|trampoline_park)$"]'] },
+  // Konaklama ve turizm
+  { id: "otel", grup: "Turizm", label: "Otel / Pansiyon", q: ['["tourism"~"^(hotel|guest_house|motel|hostel|apartment)$"]'] },
+  { id: "turizm", grup: "Turizm", label: "Turizm / Seyahat Acentesi", q: ['["shop"="travel_agency"]', '["office"="travel_agent"]'] },
+  { id: "kamp", grup: "Turizm", label: "Kamp / Bungalov / Plaj", q: ['["tourism"~"^(camp_site|chalet|caravan_site)$"]', '["leisure"="beach_resort"]'] },
+  // Perakende
+  { id: "giyim", grup: "Mağaza", label: "Giyim / Butik", q: ['["shop"~"^(clothes|boutique|fashion|fashion_accessories)$"]'] },
+  { id: "ayakkabi", grup: "Mağaza", label: "Ayakkabı / Çanta", q: ['["shop"~"^(shoes|bag|leather)$"]'] },
+  { id: "kuyumcu", grup: "Mağaza", label: "Kuyumcu / Saat", q: ['["shop"~"^(jewelry|watches)$"]'] },
+  { id: "gelinlik", grup: "Mağaza", label: "Gelinlik / Abiye", q: ['["shop"="wedding"]', '["name"~"[Gg]elinlik"]'] },
+  { id: "cicek", grup: "Mağaza", label: "Çiçekçi / Hediyelik", q: ['["shop"~"^(florist|gift)$"]'] },
+  { id: "elektronik", grup: "Mağaza", label: "Telefon / Elektronik", q: ['["shop"~"^(mobile_phone|electronics|computer)$"]'] },
+  { id: "kozmetik", grup: "Mağaza", label: "Kozmetik / Parfüm", q: ['["shop"~"^(cosmetics|perfumery)$"]'] },
+  { id: "cocukgiyim", grup: "Mağaza", label: "Bebek / Oyuncak", q: ['["shop"~"^(baby_goods|toys)$"]'] },
+  { id: "spormagaza", grup: "Mağaza", label: "Spor Malzemesi / Bisiklet", q: ['["shop"~"^(sports|bicycle|outdoor)$"]'] },
+  { id: "kitap", grup: "Mağaza", label: "Kitapçı / Kırtasiye", q: ['["shop"~"^(books|stationery)$"]'] },
+  // Ev ve yapı
+  { id: "mobilya", grup: "Ev / Yapı", label: "Mobilya / Dekorasyon", q: ['["shop"~"^(furniture|interior_decoration|kitchen|houseware|curtain|carpet)$"]'] },
+  { id: "yapi", grup: "Ev / Yapı", label: "Yapı Market / Hırdavat / Boya", q: ['["shop"~"^(doityourself|hardware|paint|trade)$"]'] },
+  { id: "insaat", grup: "Ev / Yapı", label: "İnşaat / Müteahhit", q: ['["office"="construction_company"]', '["craft"~"^(builder|carpenter)$"]'] },
+  { id: "mimar", grup: "Ev / Yapı", label: "Mimarlık / İç Mimarlık", q: ['["office"="architect"]'] },
+  { id: "beyazesya", grup: "Ev / Yapı", label: "Beyaz Eşya / Klima", q: ['["shop"="appliance"]', '["shop"="electrical"]'] },
+  { id: "banyo", grup: "Ev / Yapı", label: "Seramik / Banyo / Mutfak", q: ['["shop"~"^(bathroom_furnishing|tiles|kitchen)$"]'] },
+  { id: "emlak", grup: "Ev / Yapı", label: "Emlak Ofisi", q: ['["office"="estate_agent"]', '["shop"="estate_agent"]'] },
+  // Otomotiv
+  { id: "oto", grup: "Otomotiv", label: "Oto Galeri", q: ['["shop"="car"]'] },
+  { id: "servis", grup: "Otomotiv", label: "Oto Servis / Lastik / Yıkama", q: ['["shop"~"^(car_repair|tyres|car_parts)$"]', '["amenity"="car_wash"]'] },
+  { id: "kiralama", grup: "Otomotiv", label: "Araç Kiralama", q: ['["amenity"="car_rental"]'] },
+  { id: "motosiklet", grup: "Otomotiv", label: "Motosiklet", q: ['["shop"="motorcycle"]'] },
+  // Hizmet
+  { id: "egitim", grup: "Eğitim / Hizmet", label: "Kurs / Dershane / Özel Okul", q: ['["amenity"~"^(school|language_school|driving_school|music_school|college|prep_school)$"]'] },
+  { id: "kres", grup: "Eğitim / Hizmet", label: "Kreş / Anaokulu", q: ['["amenity"~"^(kindergarten|childcare)$"]'] },
+  { id: "ofis", grup: "Eğitim / Hizmet", label: "Avukat / Mali Müşavir / Sigorta", q: ['["office"~"^(lawyer|accountant|insurance|tax_advisor|notary)$"]'] },
+  { id: "fotograf", grup: "Eğitim / Hizmet", label: "Fotoğrafçı / Matbaa", q: ['["shop"~"^(photo|copyshop)$"]', '["craft"~"^(photographer|printer)$"]'] },
+  { id: "organizasyon", grup: "Eğitim / Hizmet", label: "Organizasyon / Düğün Planlama", q: ['["office"="event_management"]', '["name"~"[Oo]rganizasyon"]'] },
+  { id: "temizlik", grup: "Eğitim / Hizmet", label: "Temizlik / Kuru Temizleme", q: ['["shop"~"^(dry_cleaning|laundry)$"]', '["office"="cleaning"]'] },
+  { id: "nakliyat", grup: "Eğitim / Hizmet", label: "Nakliyat / Kargo", q: ['["office"~"^(moving_company|logistics)$"]', '["shop"="storage_rental"]'] },
+  // Üretim ve ticaret
+  { id: "uretim", grup: "Üretim / Ticaret", label: "Fabrika / Üretici Firma", q: ['["man_made"="works"]["name"]', '["industrial"]["name"]'] },
+  { id: "tarim", grup: "Üretim / Ticaret", label: "Tarım / Hayvancılık / Süt Ürünleri", q: ['["shop"~"^(farm|agrarian|dairy)$"]', '["landuse"="farmyard"]["name"]'] },
+  { id: "toptan", grup: "Üretim / Ticaret", label: "Toptancı / Distribütör", q: ['["shop"="wholesale"]', '["office"="company"]["name"~"[Tt]optan|[Dd]ağıtım"]'] },
+  { id: "ozel", grup: "Diğer", label: "Kendim yazayım…", q: [] },
 ];
 // Açık harita sunucuları zaman zaman yanıt vermez; sırayla denenir (tarayıcıdan sınandı: ilki POST, ikincisi GET ile çalışıyor)
 const OVERPASS_ATTEMPTS = [
@@ -8294,9 +8349,15 @@ async function findBusinessesGoogle({ il, ilce, sector }) {
   } catch (e) { return null; }
 }
 
-async function findBusinesses({ city, district, sectorId }) {
-  const sector = LEAD_SECTORS.find(x => x.id === sectorId) || LEAD_SECTORS[0];
+async function findBusinesses({ city, district, sectorId, ozel }) {
   const temiz = (x) => String(x || "").trim().replace(/["\\]/g, "");
+  let sector = LEAD_SECTORS.find(x => x.id === sectorId) || LEAD_SECTORS[0];
+  // "Kendim yazayım": Google'da yazılan kelimeyle aranır; açık haritada işletme adında geçenler
+  if (sector.id === "ozel") {
+    const kelime = temiz(ozel);
+    if (!kelime) throw new Error("Aradığınız işletme türünü yazın (ör. halı yıkama, düğün fotoğrafçısı)");
+    sector = { id: "ozel", label: kelime, q: [`["name"~"${kelime.replace(/[.*+?^${}()|[\]]/g, "")}",i]`] };
+  }
   const il = temiz(city), ilce = temiz(district);
   if (!il && !ilce) throw new Error("İl ya da ilçe yazın");
   const google = await findBusinessesGoogle({ il, ilce, sector });
@@ -8486,7 +8547,7 @@ function LeadsPage({ refreshData, currentStaff }) {
   const runFinder = async () => {
     setFinder(f => ({ ...f, busy: true, results: null, error: "" }));
     try {
-      const results = await findBusinesses({ city: finder.city, district: finder.district, sectorId: finder.sectorId });
+      const results = await findBusinesses({ city: finder.city, district: finder.district, sectorId: finder.sectorId, ozel: finder.ozel });
       setFinder(f => f ? { ...f, busy: false, results } : f);
     } catch (e) { setFinder(f => f ? { ...f, busy: false, error: e.message } : f); }
   };
@@ -8898,7 +8959,12 @@ function LeadsPage({ refreshData, currentStaff }) {
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.3fr auto", gap: 10, alignItems: "end" }}>
             <FormField label="İl"><Input placeholder="Balıkesir" value={finder.city} onChange={e => setFinder(f => ({ ...f, city: e.target.value }))} /></FormField>
             <FormField label="İlçe"><Input placeholder="Bandırma" value={finder.district} onChange={e => setFinder(f => ({ ...f, district: e.target.value }))} /></FormField>
-            <FormField label="Sektör"><Select value={finder.sectorId} onChange={e => setFinder(f => ({ ...f, sectorId: e.target.value }))}>{LEAD_SECTORS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</Select></FormField>
+            <FormField label={`Sektör (${LEAD_SECTORS.length - 1} sektör)`}>
+              <Select value={finder.sectorId} onChange={e => setFinder(f => ({ ...f, sectorId: e.target.value }))}>
+                {[...new Set(LEAD_SECTORS.map(x => x.grup))].map(g => <optgroup key={g} label={g}>{LEAD_SECTORS.filter(x => x.grup === g).map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</optgroup>)}
+              </Select>
+              {finder.sectorId === "ozel" && <div style={{ marginTop: 6 }}><Input placeholder="Ör. halı yıkama, düğün fotoğrafçısı" value={finder.ozel || ""} onChange={e => setFinder(f => ({ ...f, ozel: e.target.value }))} /></div>}
+            </FormField>
             <div style={{ marginBottom: 14 }}><Btn variant="primary" onClick={runFinder} disabled={finder.busy} style={{ padding: "10px 18px" }}>{finder.busy ? "Aranıyor..." : "Ara"}</Btn></div>
           </div>
           {finder.error && <div style={{ fontSize: 12.5, color: T.redText, background: T.redDim, borderRadius: 9, padding: "10px 12px" }}>{finder.error}</div>}
