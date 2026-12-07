@@ -5515,6 +5515,56 @@ async function saveStaffPayDay(staffId, gun) {
   const { error } = await supabase.from('panel_settings').upsert([{ key: 'staff_pay_days', value: JSON.stringify(m) }], { onConflict: 'key' });
   return { map: m, error };
 }
+// Çalışanların aylık maaşı. panel_settings'te "staff_salaries" anahtarında { çalışanId: tutar } olarak durur;
+// Çalışanlar sayfasından girilir. Muhasebe açılınca her çalışana o ayın maaş borcu kendiliğinden yazılır (maaslariOlustur).
+async function loadStaffSalaries() {
+  const { data } = await supabase.from('panel_settings').select('*').eq('key', 'staff_salaries');
+  const v = data && data[0] ? data[0].value : null;
+  try { const m = typeof v === "string" ? JSON.parse(v || "{}") : v; return m && typeof m === "object" ? m : {}; } catch (e) { return {}; }
+}
+async function saveStaffSalary(staffId, tutar) {
+  const m = await loadStaffSalaries();
+  const t = Math.round((parseFloat(String(tutar).replace(",", ".")) || 0) * 100) / 100;
+  if (t > 0) m[staffId] = t; else delete m[staffId];
+  const { error } = await supabase.from('panel_settings').upsert([{ key: 'staff_salaries', value: JSON.stringify(m) }], { onConflict: 'key' });
+  return { map: m, error };
+}
+// Maaş ve avans kayıtları çalışana BAŞLIKTAKİ ADLA bağlanır ("Maaş — Ad Soyad", "Maaş Avansı — Ad Soyad").
+// accounting_entries.staff_id sayı sütunu, çalışan kimlikleri ise uuid olduğu için o sütun kullanılamıyor (hep boş kalıyordu).
+const maasKisiAdi = (e) => String(e?.title || "").replace(/^Maaş( Avansı)? — /, "").trim();
+const maasKisiMi = (e, ad) => !!ad && maasKisiAdi(e) === String(ad).trim();
+// Maaşı ve ödeme günü girilmiş her çalışana, ödeme ayı geldiğinde o ayın maaş borcunu yazar (bekleyen kayıt).
+// Maaşlar ertesi ay ödeniyorsa Aralık'ta Kasım maaşı yazılır. O aya verilmiş avanslar düşülür. Aynı ay iki kez yazılmaz;
+// geçmiş aylar için geriye dönük kayıt açılmaz. Yazılan kayıt sayısını döndürür.
+async function maaslariOlustur(staff) {
+  const [gunler, maaslar, ayar, kay] = await Promise.all([
+    loadStaffPayDays(), loadStaffSalaries(),
+    supabase.from('panel_settings').select('*').eq('key', 'salary_pay_day'),
+    supabase.from('accounting_entries').select('id,title,entry_type,month_ref,amount').eq('entry_type', 'salary'),
+  ]);
+  if (kay.error) return 0;
+  const ertesiAy = String(ayar.data?.[0]?.value || "").split("|")[1] !== "ayni";
+  const odemeAyi = currentMonthRef(), ay = ertesiAy ? shiftMonth(odemeAyi, -1) : odemeAyi;
+  const [y, m] = odemeAyi.split("-").map(Number);
+  const ayinSonu = `${ay}-31`;
+  const yeni = [];
+  (staff || []).forEach(st => {
+    const gun = parseInt(gunler[st.id]), tutar = Number(maaslar[st.id] || 0);
+    if (!gun || !(tutar > 0)) return;
+    const basladi = String(st.start || st.start_date || "").slice(0, 10);
+    if (basladi && basladi > ayinSonu) return;                               // o ay henüz çalışmıyordu
+    const kisi = (kay.data || []).filter(e => e.month_ref === ay && maasKisiMi(e, st.name));
+    if (kisi.some(e => !isAdvanceEntry(e))) return;                          // o ayın maaşı zaten yazılmış
+    const avans = kisi.filter(isAdvanceEntry).reduce((t, e) => t + Number(e.amount || 0), 0);
+    const kalan = Math.max(0, tutar - avans);
+    const vade = `${odemeAyi}-${String(Math.min(gun, new Date(y, m, 0).getDate())).padStart(2, "0")}`;
+    yeni.push({ entry_type: "salary", title: `Maaş — ${st.name}`, amount: kalan, due_date: vade, month_ref: ay, staff_id: null, is_paid: kalan === 0, paid_date: kalan === 0 ? todayStr() : null,
+      notes: avans > 0 ? `Maaş ${fmtMoney(tutar)}, avans ${fmtMoney(avans)} düşüldü` : "" });
+  });
+  if (!yeni.length) return 0;
+  const { error } = await supabase.from('accounting_entries').insert(yeni);
+  return error ? 0 : yeni.length;
+}
 function PayDaySelect({ value, onChange }) {
   return <Select value={value || ""} onChange={onChange}><option value="">Girilmedi</option><option value="yok">Maaş almıyor</option>{Array.from({ length: 31 }, (_, i) => i + 1).map(g => <option key={g} value={g}>Her ayın {g}. günü</option>)}</Select>;
 }
@@ -5522,6 +5572,8 @@ function PayDaySelect({ value, onChange }) {
 function StaffPage({staff,setStaff,allStaff,perms}) {
   const [payDays, setPayDays] = useState({});
   useEffect(() => { loadStaffPayDays().then(setPayDays); }, []);
+  const [salaries, setSalaries] = useState({});
+  useEffect(() => { loadStaffSalaries().then(setSalaries); }, []);
   const [modal, setModal] = useState(false);
   const [form, setForm] = useState({});
   const [departureModal, setDepartureModal] = useState(null);
@@ -5576,6 +5628,7 @@ function StaffPage({staff,setStaff,allStaff,perms}) {
         }
       }
       if (form.payDay) { const r = await saveStaffPayDay(data.id, form.payDay); if (r.error) swalAlert("Maaş ödeme günü kaydedilemedi: " + r.error.message); else setPayDays(r.map); }
+      if (form.maas) { const r = await saveStaffSalary(data.id, form.maas); if (r.error) swalAlert("Maaş tutarı kaydedilemedi: " + r.error.message); else setSalaries(r.map); }
       setStaff(prev => [...prev, {
         id: data.id,
         name: data.name,
@@ -5631,6 +5684,10 @@ function StaffPage({staff,setStaff,allStaff,perms}) {
     if (String(editForm.payDay || "") !== String(payDays[editModal.id] || "")) {
       const r = await saveStaffPayDay(editModal.id, editForm.payDay);
       if (r.error) swalAlert("Maaş ödeme günü kaydedilemedi: " + r.error.message); else setPayDays(r.map);
+    }
+    if (String(editForm.maas || "") !== String(salaries[editModal.id] || "")) {
+      const r = await saveStaffSalary(editModal.id, editForm.maas);
+      if (r.error) swalAlert("Maaş tutarı kaydedilemedi: " + r.error.message); else setSalaries(r.map);
     }
     setStaff(staff.map(s => s.id === editModal.id ? {
       ...s,
@@ -5747,7 +5804,7 @@ function StaffPage({staff,setStaff,allStaff,perms}) {
 
           {/* Butonlar */}
           <div style={{marginTop:16,paddingTop:14,borderTop:`1px solid ${T.border}`,display:"flex",gap:8,justifyContent:"flex-end"}}>
-            <Btn onClick={()=>{setEditModal(s);setEditForm({name:s.name,role:s.role,type:s.type,email:s.email,phone:s.phone,startDate:s.start,is_admin:s.is_admin,perm_finance:s.perm_finance,perm_manage_clients:s.perm_manage_clients,perm_manage_staff:s.perm_manage_staff,perm_accounting:s.perm_accounting,perm_reports:s.perm_reports,taskTypes:s.taskTypes||[],payDay:payDays[s.id]||""});}} style={{fontSize:11,padding:"5px 10px"}}>✏️ Düzenle</Btn>
+            <Btn onClick={()=>{setEditModal(s);setEditForm({name:s.name,role:s.role,type:s.type,email:s.email,phone:s.phone,startDate:s.start,is_admin:s.is_admin,perm_finance:s.perm_finance,perm_manage_clients:s.perm_manage_clients,perm_manage_staff:s.perm_manage_staff,perm_accounting:s.perm_accounting,perm_reports:s.perm_reports,taskTypes:s.taskTypes||[],payDay:payDays[s.id]||"",maas:salaries[s.id]||""});}} style={{fontSize:11,padding:"5px 10px"}}>✏️ Düzenle</Btn>
             <Btn onClick={()=>setDepartureModal({staffId:s.id,reason:"",date:""})} style={{fontSize:11,padding:"5px 10px",background:T.redDim,color:T.redText}}>🗑 Ayrılış</Btn>
           </div>
         </Card>
@@ -5763,7 +5820,9 @@ function StaffPage({staff,setStaff,allStaff,perms}) {
       <FormField label="🔑 Giriş Şifresi (çalışan bununla girecek)"><Input type="text" placeholder="En az 6 karakter" value={form.password||""} onChange={e=>setForm(f=>({...f,password:e.target.value}))} /></FormField>
       <FormField label="Telefon"><Input placeholder="05XX XXX XX XX" value={form.phone||""} onChange={e=>setForm(f=>({...f,phone:e.target.value}))} /></FormField>
       <FormField label="Başlangıç Tarihi"><Input type="date" value={form.startDate||""} onChange={e=>setForm(f=>({...f,startDate:e.target.value}))} /></FormField>
-      <FormField label="Maaş Ödeme Günü (Muhasebe'de kullanılır)"><PayDaySelect value={form.payDay} onChange={e=>setForm(f=>({...f,payDay:e.target.value}))} /></FormField>
+      <FormField label="Maaş Ödeme Günü"><PayDaySelect value={form.payDay} onChange={e=>setForm(f=>({...f,payDay:e.target.value}))} /></FormField>
+      <FormField label="Aylık Maaş (₺)"><Input type="number" placeholder="Örn. 45000" value={form.maas||""} onChange={e=>setForm(f=>({...f,maas:e.target.value}))} /></FormField>
+      <div style={{fontSize:11.5,color:T.textMuted,marginTop:-8,marginBottom:12,lineHeight:1.5}}>Gün ve tutar girilirse Muhasebe'de her ay bu çalışana maaş borcu kendiliğinden yazılır; ödeme yaptıkça düşer.</div>
 
       <div style={{marginTop:16,marginBottom:12,paddingTop:16,borderTop:`1px solid ${T.border}`}}>
         <div style={{fontSize:11,color:T.amberText,fontWeight:600,textTransform:"uppercase",letterSpacing:"0.04em",marginBottom:4}}>🔐 Yetkiler</div>
@@ -5801,7 +5860,9 @@ function StaffPage({staff,setStaff,allStaff,perms}) {
       </FormField>
       <FormField label="Telefon"><Input placeholder="05XX XXX XX XX" value={editForm.phone||""} onChange={e=>setEditForm(f=>({...f,phone:e.target.value}))} /></FormField>
       <FormField label="Başlangıç Tarihi"><Input type="date" value={editForm.startDate||""} onChange={e=>setEditForm(f=>({...f,startDate:e.target.value}))} /></FormField>
-      <FormField label="Maaş Ödeme Günü (Muhasebe'de kullanılır)"><PayDaySelect value={editForm.payDay} onChange={e=>setEditForm(f=>({...f,payDay:e.target.value}))} /></FormField>
+      <FormField label="Maaş Ödeme Günü"><PayDaySelect value={editForm.payDay} onChange={e=>setEditForm(f=>({...f,payDay:e.target.value}))} /></FormField>
+      <FormField label="Aylık Maaş (₺)"><Input type="number" placeholder="Örn. 45000" value={editForm.maas||""} onChange={e=>setEditForm(f=>({...f,maas:e.target.value}))} /></FormField>
+      <div style={{fontSize:11.5,color:T.textMuted,marginTop:-8,marginBottom:12,lineHeight:1.5}}>Gün ve tutar girilirse Muhasebe'de her ay bu çalışana maaş borcu kendiliğinden yazılır; ödeme yaptıkça düşer. Tutarı değiştirirseniz sonraki aylar yeni tutarla yazılır.</div>
 
       <div style={{marginTop:16,marginBottom:12,paddingTop:16,borderTop:`1px solid ${T.border}`}}>
         <div style={{fontSize:11,color:T.amberText,fontWeight:600,textTransform:"uppercase",letterSpacing:"0.04em",marginBottom:4}}>🔐 Yetkiler</div>
@@ -9528,8 +9589,8 @@ function AccountingPage({ clients, staff, perms }) {
   // Tekrarlanan giderlerin bu aya kadar eksik faturaları açılır (yeni fatura oluştuysa ekran yenilenir)
   useEffect(() => {
     if (!perms.accounting) return;
-    Promise.all([tekrarlananlariOlustur().catch(() => 0), borclandirmalariOlustur().catch(() => 0)])
-      .then(([a, b]) => { if (a + b > 0) setYenile(k => k + 1); });
+    Promise.all([tekrarlananlariOlustur().catch(() => 0), borclandirmalariOlustur().catch(() => 0), maaslariOlustur(staff).catch(() => 0)])
+      .then(([a, b, c]) => { if (a + b + c > 0) setYenile(k => k + 1); });
   }, []);
   // Güvenlik: muhasebe yetkisi yoksa erişimi engelle
   if (!perms.accounting) {
@@ -11544,6 +11605,8 @@ function AccountingExpenses({ staff, autoAdd = false }) {
   const [payDay, setPayDay] = useState({ gun: "", ay: "sonraki" });
   const [staffDays, setStaffDays] = useState({});   // çalışan → maaş ödeme günü (Çalışanlar sayfasından girilir)
   useEffect(() => { loadStaffPayDays().then(setStaffDays); }, []);
+  const [staffMaas, setStaffMaas] = useState({});   // çalışan → aylık maaş (Çalışanlar sayfasından girilir)
+  useEffect(() => { loadStaffSalaries().then(setStaffMaas); }, []);
   // Çalışanın ödeme günü; kendi günü girilmemişse (varsa) eski ortak gün
   const payDayOf = (staffId) => staffDays[staffId] === "yok" ? 0 : (parseInt(staffDays[staffId]) || parseInt(payDay.gun) || 0);
   const [tasima, setTasima] = useState(null);   // ayı değiştirilen avans: { e, ay }
@@ -11558,7 +11621,7 @@ function AccountingExpenses({ staff, autoAdd = false }) {
     setEntries(data || []);
     setLoading(false);
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => { maaslariOlustur(staff).catch(() => 0).then(load); }, []);
   useEffect(() => { (async () => {
     const { data } = await supabase.from('panel_settings').select('*').eq('key', 'salary_pay_day');
     const [gun, ay] = String((data && data[0] && data[0].value) || "").split("|");
@@ -11581,13 +11644,15 @@ function AccountingExpenses({ staff, autoAdd = false }) {
   useEffect(() => { if (autoAdd) { setForm({ entry_type: "sgk", month_ref: currentMonthRef() }); setModal(true); } }, []);
 
   // O çalışanın o aya ait avansları ve henüz ödenmemiş maaş kaydı
-  const advancesOf = (staffId, month) => entries.filter(e => isAdvanceEntry(e) && String(e.staff_id) === String(staffId) && e.month_ref === month);
-  const unpaidSalaryOf = (staffId, month) => entries.find(e => e.entry_type === "salary" && !isAdvanceEntry(e) && !e.is_paid && String(e.staff_id) === String(staffId) && e.month_ref === month);
+  // kim: çalışan kimliği ya da bir maaş / avans kaydı. Eşleşme başlıktaki ada göre yapılır (bkz. maasKisiMi).
+  const kimAd = (kim) => (kim && typeof kim === "object") ? maasKisiAdi(kim) : ((staff || []).find(s => String(s.id) === String(kim))?.name || "");
+  const advancesOf = (kim, month) => entries.filter(e => isAdvanceEntry(e) && maasKisiMi(e, kimAd(kim)) && e.month_ref === month);
+  const unpaidSalaryOf = (kim, month) => entries.find(e => e.entry_type === "salary" && !isAdvanceEntry(e) && !e.is_paid && maasKisiMi(e, kimAd(kim)) && e.month_ref === month);
   const sumAmt = (list) => list.reduce((t, e) => t + Number(e.amount || 0), 0);
   // Avans hangi ayın maaşından düşülsün: çalışanın en eski bekleyen maaşı; kayıt yoksa, maaşlar ertesi ay ödeniyorsa
   // ve geçen ayın maaşı henüz girilmemişse geçen ay (o maaş daha ödenmemiştir); değilse bu ay.
   const advanceMonthFor = (staffId) => {
-    const maaslar = entries.filter(e => e.entry_type === "salary" && !isAdvanceEntry(e) && String(e.staff_id) === String(staffId));
+    const maaslar = entries.filter(e => e.entry_type === "salary" && !isAdvanceEntry(e) && maasKisiMi(e, kimAd(staffId)));
     const bekleyen = maaslar.filter(e => !e.is_paid && e.month_ref).map(e => e.month_ref).sort();
     if (bekleyen.length) return bekleyen[0];
     const gecenAy = shiftMonth(currentMonthRef(), -1);
@@ -11606,12 +11671,12 @@ function AccountingExpenses({ staff, autoAdd = false }) {
     if (form.entry_type === "advance") {
       // Avans: ödenmiş olarak kaydedilir; o ayın bekleyen maaşı varsa ondan düşülür
       const gun = form.due_date || todayStr();
-      kayit = { entry_type: "salary", title: `Maaş Avansı — ${staffName || ""}`, amount: tutar, due_date: gun, month_ref: month, staff_id: parseInt(form.staff_id), is_paid: true, paid_date: gun, notes: form.notes || "" };
+      kayit = { entry_type: "salary", title: `Maaş Avansı — ${staffName || ""}`, amount: tutar, due_date: gun, month_ref: month, staff_id: null, is_paid: true, paid_date: gun, notes: form.notes || "" };
     } else if (form.entry_type === "salary") {
       // Maaş: o aya ait verilmiş avanslar düşülür, kalan tutar kaydedilir
       const avans = sumAmt(advancesOf(form.staff_id, month));
       const not = avans > 0 ? `Maaş ${fmtMoney(tutar)}, avans ${fmtMoney(avans)} düşüldü` : "";
-      kayit = { entry_type: "salary", title: `Maaş — ${staffName || ""}`, amount: Math.max(0, tutar - avans), due_date: form.due_date || salaryDue(month, form.staff_id) || null, month_ref: month, staff_id: parseInt(form.staff_id), is_paid: false, notes: [not, form.notes || ""].filter(Boolean).join(" · ") };
+      kayit = { entry_type: "salary", title: `Maaş — ${staffName || ""}`, amount: Math.max(0, tutar - avans), due_date: form.due_date || salaryDue(month, form.staff_id) || null, month_ref: month, staff_id: null, is_paid: false, notes: [not, form.notes || ""].filter(Boolean).join(" · ") };
     } else {
       kayit = { entry_type: form.entry_type, title: form.title, amount: tutar, due_date: form.due_date || null, month_ref: month, staff_id: null, is_paid: false, notes: form.notes || "" };
     }
@@ -11637,13 +11702,27 @@ function AccountingExpenses({ staff, autoAdd = false }) {
 
   // Ödendi işaretlenirken hangi hesaptan çıktığı sorulur; geri alınınca kasa hareketi silinir
   const togglePaid = async (entry) => {
-    if (!entry.is_paid) { setOdemeSec({ entry, kasa_id: hesaplar.find(h => h.kind === "banka" && h.owner !== "sahsi")?.id || "", tarih: todayStr() }); return; }
+    if (!entry.is_paid) { setOdemeSec({ entry, kasa_id: hesaplar.find(h => h.kind === "banka" && h.owner !== "sahsi")?.id || "", tarih: todayStr(), tutar: String(Number(entry.amount || 0)) }); return; }
     await supabase.from('accounting_entries').update({ is_paid: false, paid_date: null }).eq('id', entry.id);
     await supabase.from('bank_transactions').delete().eq('eslesme', `kayit:${entry.id}`);
     load();
   };
   const odemeyiKaydet = async () => {
     const { entry, kasa_id, tarih } = odemeSec;
+    const borc = Number(entry.amount || 0), odenen = Math.round((parseFloat(String(odemeSec.tutar ?? borc).replace(",", ".")) || 0) * 100) / 100;
+    if (!(odenen > 0)) { swalAlert("Ödenen tutarı yazın."); return; }
+    if (odenen > borc + 0.004) { swalAlert(`Ödenen tutar kalan borçtan (${fmtMoney(borc)}) fazla olamaz.`); return; }
+    // Kısmi maaş ödemesi: ödenen kısım ayrı bir ödenmiş kayıt olur (avans gibi), bekleyen maaş o kadar azalır
+    if (entry.entry_type === "salary" && !isAdvanceEntry(entry) && odenen < borc - 0.004) {
+      const gun = tarih || todayStr();
+      const kismi = { entry_type: "salary", title: `Maaş Avansı — ${maasKisiAdi(entry)}`, amount: odenen, due_date: gun, month_ref: entry.month_ref, staff_id: null, is_paid: true, paid_date: gun, notes: "Kısmi maaş ödemesi" };
+      const { data: eklenen, error } = await supabase.from('accounting_entries').insert(kismi).select('id').single();
+      if (error) { swalAlert("Kaydedilemedi: " + error.message); return; }
+      await kasaDefteriYaz(`kayit:${eklenen.id}`, kasa_id, gun, -odenen, `Maaş · ${maasKisiAdi(entry)} · ${monthRefLabel(entry.month_ref)} (kısmi ödeme)`);
+      await supabase.from('accounting_entries').update({ amount: Math.round((borc - odenen) * 100) / 100, notes: [entry.notes || "", `${gunKisa(gun)} tarihinde ${fmtMoney(odenen)} ödendi`].filter(Boolean).join(" · ") }).eq('id', entry.id);
+      setOdemeSec(null); load();
+      return;
+    }
     await supabase.from('accounting_entries').update({ is_paid: true, paid_date: tarih || todayStr() }).eq('id', entry.id);
     await kasaDefteriYaz(`kayit:${entry.id}`, kasa_id, tarih || todayStr(), -Number(entry.amount || 0), kayitBasligi(entry));
     setOdemeSec(null); load();
@@ -11651,7 +11730,7 @@ function AccountingExpenses({ staff, autoAdd = false }) {
   const deleteEntry = async (id) => {
     const e = entries.find(x => x.id === id);
     // Silinen avans, o ayın bekleyen maaşına geri eklenir
-    const maas = e && isAdvanceEntry(e) ? unpaidSalaryOf(e.staff_id, e.month_ref) : null;
+    const maas = e && isAdvanceEntry(e) ? unpaidSalaryOf(e, e.month_ref) : null;
     if (!await swalConfirm(maas ? "Bu avans kaydı silinsin mi?\n\nTutarı, aynı ayın bekleyen maaşına geri eklenecek." : "Bu kayıt silinsin mi?")) return;
     await supabase.from('accounting_entries').delete().eq('id', id);
     await supabase.from('bank_transactions').delete().eq('eslesme', `kayit:${id}`);
@@ -11665,7 +11744,7 @@ function AccountingExpenses({ staff, autoAdd = false }) {
     if (!yeni || yeni === e.month_ref) { setTasima(null); return; }
     setTasima(null);
     const tutar = Number(e.amount || 0);
-    const eski = unpaidSalaryOf(e.staff_id, e.month_ref), hedef = unpaidSalaryOf(e.staff_id, yeni);
+    const eski = unpaidSalaryOf(e, e.month_ref), hedef = unpaidSalaryOf(e, yeni);
     const { error } = await supabase.from('accounting_entries').update({ month_ref: yeni }).eq('id', e.id);
     if (error) { swalAlert("Değiştirilemedi: " + error.message); return; }
     if (eski) await supabase.from('accounting_entries').update({ amount: Number(eski.amount || 0) + tutar, notes: [eski.notes || "", `avans ${fmtMoney(tutar)} başka aya taşındı`].filter(Boolean).join(" · ") }).eq('id', eski.id);
@@ -11683,10 +11762,10 @@ function AccountingExpenses({ staff, autoAdd = false }) {
   const bekleyenMaas = entries.filter(e => e.entry_type === "salary" && !isAdvanceEntry(e) && !e.is_paid);
   // Her çalışanın sıradaki maaş günü, kalan gün ve bekleyen maaşı
   // Maaş almayanlar listede görünmez: "Maaş almıyor" seçilenler ve günü girilmemiş, hiç maaş kaydı olmayan yöneticiler (şirket sahibi)
-  const maasAlmiyor = (st) => staffDays[st.id] === "yok" || (st.is_admin && !staffDays[st.id] && !entries.some(e => e.entry_type === "salary" && String(e.staff_id) === String(st.id)));
+  const maasAlmiyor = (st) => staffDays[st.id] === "yok" || (st.is_admin && !staffDays[st.id] && !entries.some(e => e.entry_type === "salary" && maasKisiMi(e, st.name)));
   const maasTakvimi = (staff || []).filter(st => !maasAlmiyor(st)).map(st => {
     const gun = payDayOf(st.id);
-    const bekleyen = sumAmt(bekleyenMaas.filter(e => String(e.staff_id) === String(st.id)));
+    const bekleyen = sumAmt(bekleyenMaas.filter(e => maasKisiMi(e, st.name)));
     if (!gun) return { st, gun: 0, bekleyen };
     const b = new Date(todayStr() + "T00:00:00");
     const ayGunu = (k) => { const son = new Date(b.getFullYear(), b.getMonth() + k + 1, 0).getDate(); return ymdOf(new Date(b.getFullYear(), b.getMonth() + k, Math.min(gun, son))); };
@@ -11724,14 +11803,15 @@ function AccountingExpenses({ staff, autoAdd = false }) {
             <option value="sonraki">Maaş ertesi ay ödenir (Eylül maaşı Ekim'de)</option>
             <option value="ayni">Maaş aynı ay içinde ödenir</option>
           </select>
-          <span style={{ color: T.textMuted }}>Günleri Çalışanlar sayfasında çalışanı düzenleyerek girersiniz.</span>
+          <span style={{ color: T.textMuted }}>Maaş gününü ve tutarını Çalışanlar sayfasında çalışanı düzenleyerek girersiniz; borç her ay kendiliğinden yazılır.</span>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(230px,1fr))", gap: 8 }}>
           {maasTakvimi.map(({ st, gun, bekleyen, t, kalan }) => (
             <div key={st.id} style={{ background: T.bgInput, borderRadius: 9, padding: "9px 12px" }}>
               <div style={{ fontSize: 13, fontWeight: 600, color: T.textPrimary }}>{st.name}</div>
               <div style={{ fontSize: 11.5, color: gun && kalan <= 3 ? T.amberText : T.textMuted, marginTop: 3 }}>{gun ? `Ayın ${gun}. günü · sıradaki ${trDate(t)} (${kalan === 0 ? "bugün" : kalan + " gün"})` : "Ödeme günü girilmedi"}</div>
-              <div style={{ fontSize: 11.5, color: T.textSecondary, marginTop: 2 }}>Bekleyen maaş: <b style={{ color: T.textPrimary }}>{fmtMoney(bekleyen)}</b></div>
+              <div style={{ fontSize: 11.5, color: T.textSecondary, marginTop: 2 }}>Aylık maaş: <b style={{ color: T.textPrimary }}>{staffMaas[st.id] ? fmtMoney(staffMaas[st.id]) : "girilmedi"}</b></div>
+              <div style={{ fontSize: 11.5, color: T.textSecondary, marginTop: 2 }}>Kalan maaş borcu: <b style={{ color: bekleyen > 0 ? T.amberText : T.greenText }}>{fmtMoney(bekleyen)}</b></div>
             </div>
           ))}
         </div>
@@ -11772,8 +11852,12 @@ function AccountingExpenses({ staff, autoAdd = false }) {
           )}
 
       {odemeSec && (
-        <Modal title="Ödendi olarak işaretle" onClose={() => setOdemeSec(null)}>
-          <div style={{ fontSize: 13, color: T.textSecondary, marginBottom: 12 }}>{kayitBasligi(odemeSec.entry)} · <b>{fmtMoney(Number(odemeSec.entry.amount || 0))}</b></div>
+        <Modal title="Ödeme yap" onClose={() => setOdemeSec(null)}>
+          <div style={{ fontSize: 13, color: T.textSecondary, marginBottom: 12 }}>{kayitBasligi(odemeSec.entry)} · kalan borç <b>{fmtMoney(Number(odemeSec.entry.amount || 0))}</b></div>
+          {odemeSec.entry.entry_type === "salary" && !isAdvanceEntry(odemeSec.entry) && <>
+            <FormField label="Ödenen tutar (₺)"><Input type="number" value={odemeSec.tutar ?? ""} onChange={e => setOdemeSec(o => ({ ...o, tutar: e.target.value }))} /></FormField>
+            <div style={{ fontSize: 12, color: T.textMuted, marginTop: -8, marginBottom: 14 }}>Maaşın bir kısmını ödüyorsanız tutarı küçültün; kalan, bekleyen borç olarak durur.</div>
+          </>}
           <FormField label="Ödeme tarihi"><Input type="date" value={odemeSec.tarih} onChange={e => setOdemeSec(o => ({ ...o, tarih: e.target.value }))} /></FormField>
           <FormField label="Hangi hesaptan ödendi?">
             <Select value={odemeSec.kasa_id || ""} onChange={e => setOdemeSec(o => ({ ...o, kasa_id: e.target.value }))}>
@@ -11781,7 +11865,7 @@ function AccountingExpenses({ staff, autoAdd = false }) {
               {hesaplar.map(a => <option key={a.id} value={a.id}>{a.name}{a.owner === "sahsi" ? " (şahsi)" : ""}</option>)}
             </Select>
           </FormField>
-          <ModalActions onClose={() => setOdemeSec(null)} onSave={odemeyiKaydet} saveLabel="Ödendi" />
+          <ModalActions onClose={() => setOdemeSec(null)} onSave={odemeyiKaydet} saveLabel="Ödemeyi kaydet" />
         </Modal>
       )}
       {tasima && (
