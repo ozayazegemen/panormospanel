@@ -8916,6 +8916,9 @@ function LeadsPage({ refreshData, currentStaff }) {
             </div>
           </FormField>}
           <FormField label={waModal.kanal === "instagram" ? "Mesaj" : `Mesaj${waModal.lead.phone ? " · " + waModal.lead.phone : " · telefon yok"}`}><Textarea minHeight={170} value={waModal.text} onChange={e => setWaModal(m => ({ ...m, text: e.target.value }))} /></FormField>
+          {waModal.kanal === "instagram" && <div style={{ fontSize: 12.5, marginTop: -6, marginBottom: 10, padding: "9px 12px", borderRadius: 9, background: T.amberDim || "rgba(245,166,35,.12)", color: T.textPrimary, lineHeight: 1.5 }}>
+            <b>Mesaj @panormosmedya hesabından gitmeli.</b> Açılan Instagram sayfasında sol alttaki profil resmine bakın; @panormosmedya değilse önce hesabı değiştirin, sonra mesajı yapıştırıp gönderin. Kişisel hesaptan göndermeyin.
+          </div>}
           {waModal.kanal === "instagram" && <div style={{ fontSize: 12, color: T.textMuted, marginTop: -8, marginBottom: 10, lineHeight: 1.5 }}>Düğmeye basınca mesaj kopyalanır ve işletmenin Instagram mesaj kutusu açılır; yapıştırıp kendin gönderirsin. Panel Instagram'dan otomatik mesaj atmaz (hesap kapatılma riski).</div>}
           <div style={{ display: "flex", gap: 8, justifyContent: "space-between", flexWrap: "wrap", marginTop: 6 }}>
             <Btn onClick={waAi} disabled={waModal.busy} style={{ fontSize: 12, background: T.indigoDim, color: T.indigoText }}>{waModal.busy ? "Yazılıyor..." : "✨ Bu işletmeye özel yaz"}</Btn>
