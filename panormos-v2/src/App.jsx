@@ -8333,7 +8333,18 @@ async function findBusinesses({ city, district, sectorId }) {
   throw new Error("İşletme listesi alınamadı (" + (sonHata?.message || "bağlantı") + "). Biraz sonra tekrar deneyin.");
 }
 
-const LEAD_CONTACT_TYPES = { telefon: "📞 Telefon", whatsapp: "💬 WhatsApp", eposta: "📧 E-posta", yuzyuze: "🤝 Yüz yüze", diger: "📝 Diğer" };
+const LEAD_CONTACT_TYPES = { telefon: "📞 Telefon", whatsapp: "💬 WhatsApp", instagram: "📸 Instagram", eposta: "📧 E-posta", yuzyuze: "🤝 Yüz yüze", diger: "📝 Diğer", istemiyor: "🚫 Mesaj istemiyor" };
+// "Bana bir daha yazmayın" diyen işletmeye bir daha mesaj düğmesi gösterilmez (görüşme geçmişinde "istemiyor" kaydı)
+const leadIstemiyor = (l) => (Array.isArray(l?.contacts) ? l.contacts : []).some(k => k.type === "istemiyor");
+const leadRakipMi = (l) => /^rakip/i.test(String(l?.source || ""));
+// Instagram kullanıcı adı: "@ad", "instagram.com/ad", "https://www.instagram.com/ad/?hl=tr" hepsinden "ad"
+const leadIgAd = (v) => {
+  const t = String(v || "").trim();
+  const m = t.match(/instagram\.com\/([A-Za-z0-9._]{2,30})/i) || t.match(/^@?([A-Za-z0-9._]{2,30})$/);
+  return m && !/^(p|reel|reels|stories|explore)$/i.test(m[1]) ? m[1].replace(/\.+$/, "") : "";
+}
+// Günlük mesaj sınırı: WhatsApp ve Instagram tanımadığı kişiye çok mesaj atan hesabı kısıtlar
+const LEAD_GUNLUK_SINIR = 20;
 // Cep numarasını WhatsApp biçimine çevirir (905XXXXXXXXX). Hücrede birden çok numara varsa ilk cep numarasını alır; sabit hatta boş döner.
 const leadWaPhone = (p) => {
   for (const parca of String(p || "").split(/[,;\/\n]|\s-\s/)) {
@@ -8427,26 +8438,48 @@ function LeadsPage({ refreshData, currentStaff }) {
   const logContact = async (lead, { type, note, next }) => {
     const kayit = { at: new Date().toISOString(), type, note: note || "", by: currentStaff?.name || "" };
     const contacts = [kayit, ...(Array.isArray(lead.contacts) ? lead.contacts : [])].slice(0, 50);
-    const { error } = await supabase.from('leads').update({ contacts, last_contact_at: kayit.at, next_contact_at: next || null }).eq('id', lead.id);
+    const ek = type === "istemiyor" ? { status: "lost" } : {};
+    const { error } = await supabase.from('leads').update({ contacts, last_contact_at: kayit.at, next_contact_at: type === "istemiyor" ? null : (next || null), ...ek }).eq('id', lead.id);
     if (error) { swalAlert("Görüşme kaydedilemedi: " + error.message); return false; }
     await load();
     return true;
   };
-  const waDefault = (l) => `Merhaba${l.contact_name ? " Sayın " + l.contact_name : ""}, ben Panormos Medya'dan ${currentStaff?.name || ""}.\n\n${l.business_name} için sosyal medya yönetimi, çekim ve reklam hizmetlerimiz hakkında kısaca bilgi vermek isterim. Uygun olduğunuz bir zamanda 5 dakikanızı rica edebilir miyim?\n\nİyi çalışmalar.`;
+  const daha = (l) => (Array.isArray(l.contacts) ? l.contacts : []).some(k => k.type === "whatsapp" || k.type === "instagram");
+  const waDefault = (l, kanal = "whatsapp") => daha(l)
+    ? `Merhaba${l.contact_name ? " Sayın " + l.contact_name : ""}, Panormos Medya'dan ${currentStaff?.name || ""}. Geçen günlerde ${l.business_name} için yazmıştım; yoğunluktan gözden kaçmış olabilir diye tekrar hatırlatmak istedim. Uygun olursanız 5 dakikalık kısa bir görüşme yapabiliriz. İstemezseniz bir daha rahatsız etmem.\n\nİyi çalışmalar.`
+    : kanal === "instagram"
+      ? `Merhaba, ben Panormos Medya'dan ${currentStaff?.name || ""}. ${l.business_name} hesabınıza baktım, beğendim. Sosyal medya yönetimi, çekim ve reklam konusunda size birkaç somut öneri hazırladım. Uygun olursanız buradan ya da telefonla kısaca anlatmak isterim.\n\nİyi çalışmalar.`
+      : `Merhaba${l.contact_name ? " Sayın " + l.contact_name : ""}, ben Panormos Medya'dan ${currentStaff?.name || ""}.\n\n${l.business_name} için sosyal medya yönetimi, çekim ve reklam hizmetlerimiz hakkında kısaca bilgi vermek isterim. Uygun olduğunuz bir zamanda 5 dakikanızı rica edebilir miyim?\n\nİyi çalışmalar.`;
+  const mesajAc = (l, kanal) => setWaModal({ lead: l, kanal, text: waDefault(l, kanal), busy: false, ig: leadIgAd(l.social_media) });
+  // Bugün bu kişinin gönderdiği WhatsApp / Instagram mesajı
+  const bugunGonderilen = leads.reduce((t, l) => t + (Array.isArray(l.contacts) ? l.contacts : []).filter(k => (k.type === "whatsapp" || k.type === "instagram") && localDay(k.at) === todayStr() && (k.by || "") === (currentStaff?.name || "")).length, 0);
   const waAi = async () => {
     const l = waModal.lead;
     setWaModal(m => ({ ...m, busy: true }));
     try {
-      const text = await askClaude({ system: "Sen Panormos Medya adlı sosyal medya ajansı için yazan bir satış asistanısın. WhatsApp'tan ilk kez yazılacak, kısa (en çok 70 kelime), samimi ama kurumsal, baskı yapmayan Türkçe bir tanışma mesajı yaz. Emoji ve simge kullanma. Sadece mesaj metnini döndür.", prompt: `İşletme: ${l.business_name}. Yetkili: ${l.contact_name || "bilinmiyor"}. Sektör: ${l.sector || "bilinmiyor"}. Konum: ${[l.district, l.city].filter(Boolean).join(" / ") || "bilinmiyor"}. Yazan kişi: ${currentStaff?.name || "Panormos Medya"}. Notlar: ${l.notes || "yok"}.`, maxTokens: 400 });
+      const kanal = waModal.kanal === "instagram" ? "Instagram'dan (DM)" : "WhatsApp'tan";
+      const takip = daha(l);
+      const text = await askClaude({ system: `Sen Panormos Medya adlı Bandırma'daki sosyal medya ajansı için yazan bir satış asistanısın. ${kanal} ${takip ? "daha önce yazılmış ama cevap gelmemiş bir işletmeye kısa bir hatırlatma" : "ilk kez yazılacak bir tanışma"} mesajı yaz: en çok 70 kelime, samimi ama kurumsal, baskı yapmayan Türkçe. İşletmenin sektörüne uygun bir-iki somut fikir ver (ör. kafe için menü çekimi, emlak için ilan videosu). Başka ajansları ya da işletmenin şu anki ajansını ASLA eleştirme, kötüleme, adını anma; yalnızca Panormos'un ne katabileceğini anlat. Sonunda istemezse bir daha yazmayacağını belirt. Emoji ve simge kullanma. Sadece mesaj metnini döndür.`, prompt: `İşletme: ${l.business_name}. Yetkili: ${l.contact_name || "bilinmiyor"}. Sektör: ${l.sector || "bilinmiyor"}. Konum: ${[l.district, l.city].filter(Boolean).join(" / ") || "bilinmiyor"}. Instagram: ${l.social_media || "bilinmiyor"}. Yazan kişi: ${currentStaff?.name || "Panormos Medya"}. Notlar: ${l.notes || "yok"}.`, maxTokens: 400 });
       setWaModal(m => m ? { ...m, text: (text || "").trim() || m.text, busy: false } : m);
     } catch (e) { setWaModal(m => m ? { ...m, busy: false } : m); swalAlert("Mesaj hazırlanamadı: " + e.message); }
   };
   const waSend = async () => {
+    if (waModal.kanal === "instagram") {
+      const ad = leadIgAd(waModal.ig);
+      if (!ad) { swalAlert("Instagram kullanıcı adını yazın (ör. @lezzetduragi). Bilmiyorsanız \"Instagram'ını bul\" düğmesiyle arayın."); return; }
+      const l = waModal.lead;
+      if (leadIgAd(l.social_media) !== ad) await supabase.from('leads').update({ social_media: "@" + ad }).eq('id', l.id);
+      try { await navigator.clipboard.writeText(waModal.text || ""); } catch (e) { /* kopyalanamazsa elle kopyalanır */ }
+      window.open(`https://ig.me/m/${ad}`, "_blank");
+      setWaModal(null);
+      setContactModal({ lead: { ...l, social_media: "@" + ad }, type: "instagram", note: "Instagram'dan mesaj gönderildi", next: localDay(new Date(Date.now() + 3 * 86400000).toISOString()) });
+      return;
+    }
     const tel = leadWaPhone(waModal.lead.phone);
     if (!tel) { swalAlert("Bu kayıtta geçerli bir cep telefonu yok. Düzenle'den telefon ekleyin."); return; }
     window.open(`https://wa.me/${tel}?text=${encodeURIComponent(waModal.text || "")}`, "_blank");
     const l = waModal.lead; setWaModal(null);
-    setContactModal({ lead: l, type: "whatsapp", note: "WhatsApp mesajı gönderildi", next: "" });
+    setContactModal({ lead: l, type: "whatsapp", note: "WhatsApp mesajı gönderildi", next: localDay(new Date(Date.now() + 3 * 86400000).toISOString()) });
   };
 
   // İşletme bulucu
@@ -8585,6 +8618,7 @@ function LeadsPage({ refreshData, currentStaff }) {
   const filtered = leads.filter(l => {
     if (aranan && !bankNorm([l.business_name, l.contact_name, l.phone, l.sector, l.address, l.district, l.source].filter(Boolean).join(" ")).includes(aranan)) return false;
     if (filter === "takip") return leadFollowDue(l);
+    if (filter === "rakip") return leadRakipMi(l) && l.status !== "converted";
     if (filter === "active") return l.status === "potential" || l.status === "agreed";
     if (filter === "all") return true;
     return l.status === filter;
@@ -8640,6 +8674,7 @@ function LeadsPage({ refreshData, currentStaff }) {
   const FILTER_TABS = [
     { id: "takip", l: `🔔 Bugün Aranacak (${takipSayisi})` },
     { id: "active", l: "Aktif Takip" },
+    ...(leads.some(leadRakipMi) ? [{ id: "rakip", l: `🎯 Rakip Müşterileri (${leads.filter(leadRakipMi).length})` }] : []),
     { id: "potential", l: "Potansiyel" },
     { id: "agreed", l: "Anlaşıldı" },
     { id: "converted", l: "Müşteri Oldu" },
@@ -8707,7 +8742,7 @@ function LeadsPage({ refreshData, currentStaff }) {
                     <div onClick={() => setExpanded(isOpen ? null : l.id)} style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 18px", cursor: "pointer", borderLeft: `3px solid ${st.dot}` }}>
                       <div style={{ width: 40, height: 40, borderRadius: "50%", background: st.dot, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, color: "#fff", flexShrink: 0 }}>📞</div>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 14, fontWeight: 600, color: T.textPrimary }}>{l.business_name}{l.google_rating ? <span style={{ color: T.amberText, marginLeft: 8, fontSize: 12 }}>★ {Number(l.google_rating).toFixed(1).replace(".", ",")} <span style={{ color: T.textMuted, fontWeight: 400 }}>({l.google_reviews || 0} yorum)</span></span> : null}</div>
+                        <div style={{ fontSize: 14, fontWeight: 600, color: T.textPrimary }}>{l.business_name}{leadRakipMi(l) && <span title={l.source} style={{ marginLeft: 8, fontSize: 10.5, fontWeight: 700, padding: "2px 7px", borderRadius: 6, background: T.violetDim, color: T.violetText }}>🎯 rakip müşterisi</span>}{leadIstemiyor(l) && <span style={{ marginLeft: 8, fontSize: 10.5, fontWeight: 700, padding: "2px 7px", borderRadius: 6, background: T.redDim, color: T.redText }}>🚫 yazma</span>}{l.google_rating ? <span style={{ color: T.amberText, marginLeft: 8, fontSize: 12 }}>★ {Number(l.google_rating).toFixed(1).replace(".", ",")} <span style={{ color: T.textMuted, fontWeight: 400 }}>({l.google_reviews || 0} yorum)</span></span> : null}</div>
                         <div style={{ fontSize: 11, color: T.textMuted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{[l.contact_name, l.sector, [l.city, l.district].filter(Boolean).join(" / ")].filter(Boolean).join(" · ") || "—"}{l.phone ? " · " + l.phone : ""}</div>
                       </div>
                       {l.next_contact_at && (l.status === "potential" || l.status === "agreed") && <span style={{ fontSize: 10, fontWeight: 600, padding: "4px 9px", borderRadius: 6, whiteSpace: "nowrap", background: leadFollowDue(l) ? T.redDim : T.bgInput, color: leadFollowDue(l) ? T.redText : T.textMuted }}>🔔 {new Date(l.next_contact_at + "T00:00:00").toLocaleDateString("tr-TR")}</span>}
@@ -8726,7 +8761,7 @@ function LeadsPage({ refreshData, currentStaff }) {
                               <div>📍 {l.address || "Adres yok"}</div>
                               <div>📞 {l.phone || "—"}</div>
                               <div>✉️ {l.email || "—"}</div>
-                              <div>📱 {l.social_media || "—"}</div>
+                              <div>📱 {leadIgAd(l.social_media) ? <a href={`https://instagram.com/${leadIgAd(l.social_media)}`} target="_blank" rel="noopener noreferrer" style={{ color: T.indigoText }}>@{leadIgAd(l.social_media)}</a> : (l.social_media || "—")}</div>
                               {l.website && <div>🌐 <a href={/^https?:/i.test(l.website) ? l.website : "https://" + l.website} target="_blank" rel="noopener noreferrer" style={{ color: T.indigoText }}>{l.website}</a></div>}
                             </div>
                           </div>
@@ -8744,7 +8779,12 @@ function LeadsPage({ refreshData, currentStaff }) {
                         {/* İletişim: ara / yaz / görüşmeyi kaydet */}
                         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
                           {l.phone && <a href={`tel:${String(l.phone).split(" / ")[0].replace(/[^0-9+]/g, "")}`} style={{ textDecoration: "none" }}><Btn style={{ fontSize: 12, padding: "7px 14px", background: T.greenDim, color: T.greenText }}>📞 Ara</Btn></a>}
-                          <Btn onClick={() => setWaModal({ lead: l, text: waDefault(l), busy: false })} style={{ fontSize: 12, padding: "7px 14px", background: "#25D366", color: "#fff", border: "1px solid transparent" }}>💬 WhatsApp</Btn>
+                          {leadIstemiyor(l)
+                            ? <span style={{ fontSize: 12, padding: "7px 12px", borderRadius: 10, background: T.redDim, color: T.redText, fontWeight: 600 }}>🚫 Mesaj istemiyor, yazılmaz</span>
+                            : <>
+                              <Btn onClick={() => mesajAc(l, "whatsapp")} style={{ fontSize: 12, padding: "7px 14px", background: "#25D366", color: "#fff", border: "1px solid transparent" }}>💬 WhatsApp</Btn>
+                              <Btn onClick={() => mesajAc(l, "instagram")} style={{ fontSize: 12, padding: "7px 14px", background: "linear-gradient(45deg,#F58529,#DD2A7B,#8134AF)", color: "#fff", border: "1px solid transparent" }}>📸 Instagram</Btn>
+                            </>}
                           <Btn onClick={() => setContactModal({ lead: l, type: "telefon", note: "", next: "" })} style={{ fontSize: 12, padding: "7px 14px", background: T.amberDim, color: T.amberText }}>📝 Görüşme Kaydet</Btn>
                           <a href={`https://www.google.com/search?q=${encodeURIComponent([l.business_name, l.district, l.city].filter(Boolean).join(" "))}`} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}><Btn style={{ fontSize: 12, padding: "7px 14px" }}>🔍 Google'da Bak</Btn></a>
                         </div>
@@ -8792,13 +8832,23 @@ function LeadsPage({ refreshData, currentStaff }) {
 
       {/* WhatsApp mesajı */}
       {waModal && (
-        <Modal title={`WhatsApp — ${waModal.lead.business_name}`} onClose={() => setWaModal(null)} width={520}>
-          <FormField label={`Mesaj${waModal.lead.phone ? " · " + waModal.lead.phone : " · telefon yok"}`}><Textarea minHeight={170} value={waModal.text} onChange={e => setWaModal(m => ({ ...m, text: e.target.value }))} /></FormField>
+        <Modal title={`${waModal.kanal === "instagram" ? "Instagram" : "WhatsApp"} — ${waModal.lead.business_name}`} onClose={() => setWaModal(null)} width={540}>
+          <div style={{ fontSize: 12, lineHeight: 1.55, padding: "9px 12px", borderRadius: 10, marginBottom: 12, background: bugunGonderilen >= LEAD_GUNLUK_SINIR ? T.redDim : T.bgInput, color: bugunGonderilen >= LEAD_GUNLUK_SINIR ? T.redText : T.textSecondary }}>
+            Bugün {bugunGonderilen} mesaj gönderdin. {bugunGonderilen >= LEAD_GUNLUK_SINIR ? `Günlük ${LEAD_GUNLUK_SINIR} sınırını geçtin; hesabının kısıtlanmaması için yarına bırak.` : `Hesabın kısıtlanmasın diye günde ${LEAD_GUNLUK_SINIR} mesajı geçme ve her mesajı işletmeye göre değiştir.`}
+          </div>
+          {waModal.kanal === "instagram" && <FormField label="Instagram kullanıcı adı">
+            <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ flex: 1 }}><Input placeholder="@kullaniciadi" value={waModal.ig || ""} onChange={e => setWaModal(m => ({ ...m, ig: e.target.value }))} /></div>
+              <a href={`https://www.google.com/search?q=${encodeURIComponent([waModal.lead.business_name, waModal.lead.district || waModal.lead.city, "instagram"].filter(Boolean).join(" "))}`} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}><Btn>🔍 Instagram'ını bul</Btn></a>
+            </div>
+          </FormField>}
+          <FormField label={waModal.kanal === "instagram" ? "Mesaj" : `Mesaj${waModal.lead.phone ? " · " + waModal.lead.phone : " · telefon yok"}`}><Textarea minHeight={170} value={waModal.text} onChange={e => setWaModal(m => ({ ...m, text: e.target.value }))} /></FormField>
+          {waModal.kanal === "instagram" && <div style={{ fontSize: 12, color: T.textMuted, marginTop: -8, marginBottom: 10, lineHeight: 1.5 }}>Düğmeye basınca mesaj kopyalanır ve işletmenin Instagram mesaj kutusu açılır; yapıştırıp kendin gönderirsin. Panel Instagram'dan otomatik mesaj atmaz (hesap kapatılma riski).</div>}
           <div style={{ display: "flex", gap: 8, justifyContent: "space-between", flexWrap: "wrap", marginTop: 6 }}>
             <Btn onClick={waAi} disabled={waModal.busy} style={{ fontSize: 12, background: T.indigoDim, color: T.indigoText }}>{waModal.busy ? "Yazılıyor..." : "✨ Bu işletmeye özel yaz"}</Btn>
             <div style={{ display: "flex", gap: 8 }}>
               <Btn onClick={() => setWaModal(null)}>Vazgeç</Btn>
-              <Btn onClick={waSend} style={{ background: "#25D366", color: "#fff", border: "1px solid transparent" }}>WhatsApp'ta Aç</Btn>
+              <Btn onClick={waSend} style={waModal.kanal === "instagram" ? { background: "linear-gradient(45deg,#F58529,#DD2A7B,#8134AF)", color: "#fff", border: "1px solid transparent" } : { background: "#25D366", color: "#fff", border: "1px solid transparent" }}>{waModal.kanal === "instagram" ? "Kopyala ve Instagram'ı aç" : "WhatsApp'ta Aç"}</Btn>
             </div>
           </div>
         </Modal>
