@@ -8509,13 +8509,36 @@ function LeadsPage({ refreshData, currentStaff }) {
     return true;
   };
   const daha = (l) => (Array.isArray(l.contacts) ? l.contacts : []).some(k => k.type === "whatsapp" || k.type === "instagram");
+  // Sektöre göre hazır öneri: işletme adı + sektör içinde anahtar kelime aranır
+  const SEKTOR_FIKIR = [
+    [/burger|döner|kebap|lokanta|pide|lahmacun|köfte|pilav|çiğ ?köfte|tost|büfe|fast/i, "Kısa reels'lerde hazırlık anları ya da menüdeki yeni ürünleri tanıtan içerikler takipçilerinizle güzel bir bağ kurabilir."],
+    [/kahve|coffee|roaster|kafe|cafe|restoran|restaurant|bistro/i, "Kahvenin ya da tabakların hazırlanışını gösteren kısa reels'ler ve mekânın sıcak atmosferini yansıtan paylaşımlar, yeni misafirleri kapınıza getirebilir."],
+    [/pasta|fırın|börek|tatlı|dondurma|baklava|şekerleme|çikolata/i, "Ürünlerin fırından çıktığı anlar ve günün tazelerini gösteren kısa videolar, takipçilerin iştahını kabartıp onları dükkâna çekebilir."],
+    [/balık|meyhane|bar|pub/i, "Akşam atmosferini, sofraları ve günün tazelerini gösteren kısa reels'ler, mekânınızı akılda kalıcı hâle getirebilir."],
+    [/şarküteri|peynir|kuruyemiş|gıda|gurme|süt|market/i, "Ürünlerin hikâyesini ve tadım anlarını anlatan kısa videolar, müşterilerinizin size olan güvenini daha da artırabilir."],
+    [/catering|yemek firma|düğün salon|davet|organizasyon|parti/i, "Hazırlık sürecini ve etkinlik günlerinin en güzel anlarını gösteren kısa videolar, yeni müşterilere sizi en iyi şekilde anlatabilir."],
+    [/kuaför|güzellik|berber|tırnak|kirpik|estetik|lazer|cilt/i, "Öncesi-sonrası paylaşımları ve uygulama anlarını gösteren kısa reels'ler, işçiliğinizi yeni müşterilere en iyi şekilde gösterebilir."],
+    [/diş|dent|klinik|doktor|sağlık|fizik|diyet|psikolog|eczane|optik/i, "Merak edilen sorulara kısa ve anlaşılır cevaplar veren bilgilendirici videolar, hastalarınızın size duyduğu güveni güçlendirebilir."],
+    [/veteriner|pet/i, "Minik dostların bakım anlarını ve faydalı bakım ipuçlarını paylaşan kısa videolar, hayvanseverlerle güzel bir bağ kurabilir."],
+    [/spor|fitness|gym|pilates|yoga|dans|halı saha|tesis/i, "Antrenman anlarını, üyelerinizin değişim hikâyelerini ve kısa egzersiz ipuçlarını paylaşan reels'ler, yeni üyeler kazanmanıza yardımcı olabilir."],
+    [/otel|pansiyon|kamp|bungalov|plaj|termal|resort|turizm|seyahat/i, "Odaları, manzarayı ve misafir deneyimini gösteren kısa tanıtım videoları, rezervasyon düşünen kişilere sizi ilk akla gelen yer yapabilir."],
+    [/giyim|butik|ayakkabı|çanta|gelinlik|abiye|moda/i, "Yeni gelen ürünleri kombinlerle tanıtan kısa reels'ler, takipçilerinizi mağazanıza gelmeye teşvik edebilir."],
+    [/kuyumcu|saat|takı/i, "Ürünlerin detaylarını şık çekimlerle gösteren kısa videolar, özel günler için alışveriş yapacak kişilere ilham verebilir."],
+    [/çiçek|hediyelik/i, "Aranjmanların hazırlanış anlarını gösteren kısa videolar, özel gün öncesi müşterilere ilham verebilir."],
+    [/mobilya|dekorasyon|kapı|seramik|banyo|mutfak|yapı|hırdavat|boya|ısı pompa|klima|beyaz eşya|elektronik|servis/i, "Ürünleri gerçek mekânlarda gösteren uygulama videoları ve kısa tanıtımlar, karar aşamasındaki müşterilere güven verebilir."],
+    [/inşaat|müteahhit|mühendis|mimar|emlak|gayrimenkul/i, "Projelerin ilerleyişini ve tamamlanmış işleri gösteren kısa videolar, yeni müşterilerin size duyduğu güveni artırabilir."],
+    [/oto|galeri|lastik|yıkama|kiralama|motosiklet/i, "Araçları detaylı gösteren kısa tanıtım videoları ve işlem anlarını anlatan reels'ler, müşterilerinize güven verebilir."],
+    [/kurs|dershane|okul|kolej|lise|kreş|anaokul|eğitim|etüt/i, "Öğrencilerinizin başarılarını ve okul içi güzel anları paylaşan içerikler, velilerin size duyduğu güveni güçlendirebilir."],
+    [/tarım|hayvancılık|yem|feed|üretim|fabrika|toptan/i, "Üretim sürecini ve ekibinizi tanıtan kısa videolar, markanızın güvenilirliğini daha çok kişiye gösterebilir."],
+  ];
+  const sektorFikri = (l) => (SEKTOR_FIKIR.find(([r]) => r.test(`${l.sector || ""} ${l.business_name || ""}`)) || [null, "Ürünlerinizi ve hizmetlerinizi kısa reels'lerle tanıtan, ekibinizi ve günlük çalışma anlarınızı gösteren içerikler takipçilerinizle güzel bir bağ kurabilir."])[1];
   // Hazır mesajlar: komşu esnafa yazar gibi sıcak, iyi niyetli, baskısız; satış dili ve rakip adı yok
   const waDefault = (l, kanal = "whatsapp") => {
     const ben = currentStaff?.name ? `Ben ${currentStaff.name.split(" ")[0]}, Panormos Medya'dan yazıyorum.` : "Panormos Medya'dan yazıyorum.";
     const selam = `Merhaba${l.contact_name ? " " + l.contact_name : ""}, kolay gelsin!`;
     if (daha(l)) return `${selam} ${currentStaff?.name ? "Panormos Medya'dan " + currentStaff.name.split(" ")[0] + " ben." : "Panormos Medya'dan yazıyorum."}\n\nGeçenlerde size yazmıştım, yoğunlukta gözden kaçmış olabilir diye bir selam daha vermek istedim. Uygun olursanız ve vakit ayırabilirseniz sizi ziyaret etmek isterim.\n\nŞu an düşünmüyorsanız hiç sorun değil, bir daha rahatsız etmem. İşlerinizde bol kazançlar dilerim.`;
-    if (kanal === "instagram") return `${selam} ${ben}\n\nHesabınızı inceledim; ${l.business_name} ile ilgili paylaşımlarınızda emek olduğu çok belli, elinize sağlık. Aklıma sizin için birkaç güzel fikir geldi, paylaşmak isterim.\n\nUygun olursanız ve vakit ayırabilirseniz sizi ziyaret etmek isterim. İyi çalışmalar!`;
-    return `${selam} ${ben}\n\n${l.business_name} hesabınızı inceledim, emeğinize sağlık. Sizi sosyal medyada daha çok kişinin tanıması için aklıma birkaç güzel fikir geldi, paylaşmak isterim.\n\nUygun olursanız ve vakit ayırabilirseniz sizi ziyaret etmek isterim. İyi çalışmalar!`;
+    if (kanal === "instagram") return `${selam} ${ben}\n\nHesabınızı inceledim; ${l.business_name} ile ilgili paylaşımlarınızda emek olduğu çok belli, elinize sağlık. ${sektorFikri(l)}\n\nUygun olursanız ve vakit ayırabilirseniz sizi ziyaret etmek isterim. İyi çalışmalar!`;
+    return `${selam} ${ben}\n\n${l.business_name} hesabınızı inceledim, emeğinize sağlık. ${sektorFikri(l)}\n\nUygun olursanız ve vakit ayırabilirseniz sizi ziyaret etmek isterim. İyi çalışmalar!`;
   };
   const mesajAc = (l, kanal) => setWaModal({ lead: l, kanal, text: waDefault(l, kanal), busy: false, ig: leadIgAd(l.social_media) });
   // Bugün bu kişinin gönderdiği WhatsApp / Instagram mesajı
