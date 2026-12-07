@@ -8532,6 +8532,7 @@ function LeadsPage({ refreshData, currentStaff }) {
     [/kurs|dershane|okul|kolej|lise|kreş|anaokul|eğitim|etüt/i, "Öğrencilerinizin başarılarını ve okul içi güzel anları paylaşan içerikler, velilerin size duyduğu güveni güçlendirebilir."],
     [/tarım|hayvancılık|yem|feed|üretim|fabrika|toptan|sanayi|endüstri|makine|rulman|yedek parça|ticaret|soğutma/i, "Üretim sürecini ve ekibinizi tanıtan kısa videolar, markanızın güvenilirliğini daha çok kişiye gösterebilir."],
   ];
+  const sektorBiliniyor = (l) => SEKTOR_FIKIR.some(([r]) => r.test(`${l.sector || ""} ${l.business_name || ""}`));
   const sektorFikri = (l) => (SEKTOR_FIKIR.find(([r]) => r.test(`${l.sector || ""} ${l.business_name || ""}`)) || [null, "Ürünlerinizi ve hizmetlerinizi kısa reels'lerle tanıtan, ekibinizi ve günlük çalışma anlarınızı gösteren içerikler takipçilerinizle güzel bir bağ kurabilir."])[1];
   // Hazır mesajlar: komşu esnafa yazar gibi sıcak, iyi niyetli, baskısız; satış dili ve rakip adı yok
   const waDefault = (l, kanal = "whatsapp") => {
@@ -8541,11 +8542,20 @@ function LeadsPage({ refreshData, currentStaff }) {
     if (kanal === "instagram") return `${selam} ${ben}\n\nHesabınızı inceledim; ${l.business_name} ile ilgili paylaşımlarınızda emek olduğu çok belli, elinize sağlık. ${sektorFikri(l)}\n\nUygun olursanız ve vakit ayırabilirseniz sizi ziyaret etmek isterim. İyi çalışmalar!`;
     return `${selam} ${ben}\n\n${l.business_name} hesabınızı inceledim, emeğinize sağlık. ${sektorFikri(l)}\n\nUygun olursanız ve vakit ayırabilirseniz sizi ziyaret etmek isterim. İyi çalışmalar!`;
   };
-  const mesajAc = (l, kanal) => setWaModal({ lead: l, kanal, text: waDefault(l, kanal), busy: false, ig: leadIgAd(l.social_media) });
+  const mesajAc = (l, kanal) => setWaModal({ lead: l, kanal, text: waDefault(l, kanal), busy: false, ig: leadIgAd(l.social_media), sektor: l.sector || "" });
+  // "Ne iş yapıyor?" kutusu: adaya kaydedilir, hazır mesaj yeni sektöre göre yeniden yazılır
+  const sektorKaydet = async () => {
+    const yeni = (waModal?.sektor || "").trim().slice(0, 120);
+    if (!waModal || yeni === (waModal.lead.sector || "")) return;
+    const lead = { ...waModal.lead, sector: yeni };
+    setWaModal(m => m ? { ...m, lead, text: waDefault(lead, m.kanal) } : m);
+    setLeads(ls => ls.map(x => x.id === lead.id ? { ...x, sector: yeni } : x));
+    await supabase.from('leads').update({ sector: yeni }).eq('id', lead.id);
+  };
   // Bugün bu kişinin gönderdiği WhatsApp / Instagram mesajı
   const bugunGonderilen = leads.reduce((t, l) => t + (Array.isArray(l.contacts) ? l.contacts : []).filter(k => (k.type === "whatsapp" || k.type === "instagram") && localDay(k.at) === todayStr() && (k.by || "") === (currentStaff?.name || "")).length, 0);
   const waAi = async () => {
-    const l = waModal.lead;
+    const l = { ...waModal.lead, sector: (waModal.sektor || "").trim() || waModal.lead.sector };
     setWaModal(m => ({ ...m, busy: true }));
     try {
       const kanal = waModal.kanal === "instagram" ? "Instagram'dan (DM)" : "WhatsApp'tan";
@@ -8943,6 +8953,13 @@ Kurallar: Hitapta "siz" kullan, asla "sen" kullanma. "Bandırma'dan", "Bandırma
               <a href={`https://www.google.com/search?q=${encodeURIComponent([waModal.lead.business_name, waModal.lead.district || waModal.lead.city, "instagram"].filter(Boolean).join(" "))}`} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}><Btn>🔍 Instagram'ını bul</Btn></a>
             </div>
           </FormField>}
+          <FormField label="Ne iş yapıyor?">
+            <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ flex: 1 }}><Input placeholder="ör. kuaför, burgerci, oto galeri, nakliyat" value={waModal.sektor || ""} onChange={e => setWaModal(m => ({ ...m, sektor: e.target.value }))} onBlur={sektorKaydet} onKeyDown={e => { if (e.key === "Enter") sektorKaydet(); }} /></div>
+              <Btn onClick={sektorKaydet} disabled={(waModal.sektor || "").trim() === (waModal.lead.sector || "")}>Mesajı yenile</Btn>
+            </div>
+            {!sektorBiliniyor({ ...waModal.lead, sector: waModal.sektor }) && <div style={{ fontSize: 12, marginTop: 6, padding: "7px 10px", borderRadius: 8, background: T.amberDim || "rgba(245,166,35,.12)", color: T.textPrimary, lineHeight: 1.5 }}>Bu işletmenin ne iş yaptığı anlaşılamadı, mesajda genel bir öneri var. Ne iş yaptığını yazıp "Mesajı yenile"ye basın ya da "Bu işletmeye özel yaz"ı kullanın.</div>}
+          </FormField>
           <FormField label={waModal.kanal === "instagram" ? "Mesaj" : `Mesaj${waModal.lead.phone ? " · " + waModal.lead.phone : " · telefon yok"}`}><Textarea minHeight={170} value={waModal.text} onChange={e => setWaModal(m => ({ ...m, text: e.target.value }))} /></FormField>
           {waModal.kanal === "instagram" && <div style={{ fontSize: 12.5, marginTop: -6, marginBottom: 10, padding: "9px 12px", borderRadius: 9, background: T.amberDim || "rgba(245,166,35,.12)", color: T.textPrimary, lineHeight: 1.5 }}>
             <b>Mesaj @panormosmedya hesabından gitmeli.</b> Açılan Instagram sayfasında sol alttaki profil resmine bakın; @panormosmedya değilse önce hesabı değiştirin, sonra mesajı yapıştırıp gönderin. Kişisel hesaptan göndermeyin.
