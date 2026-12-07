@@ -1,7 +1,9 @@
 // Rakip ajans takibi: her sabah rakip ajansların portföy / referans sayfalarını okur, yeni görünen müşterileri bulur ve
 // bölgedeyse (Bandırma ve çevresi) Soğuk Arama listesine "Rakip müşterisi · <ajans>" kaynağıyla ekler (netlify.toml'da zamanlanmış).
 // Ayarlar panel_settings'te:
-//   rakip_kaynaklari  [{ ajans, url }]           taranacak sayfalar
+//   rakip_kaynaklari  [{ ajans, url, logo? }]    taranacak sayfalar; müşterilerini yalnızca logo resmiyle gösteren
+//                                                sitelerde "logo" resim adresi deseni (ör. "soilpoint-ref-img\\d+")
+//   rakip_logolar     { ajans: ["adres", ...] }  o desenle daha önce görülen logolar; yeni logo çıkınca panelde haber verilir
 //   rakip_gorulen     ["normalize ad", ...]      daha önce görülen müşteriler (bir daha eklenmez, istenmeyenler de burada)
 //   rakip_son_tarama  { tarih, eklenen, belirsiz, kaynaklar }  panelde gösterilen son tarama özeti
 // Yalnızca herkese açık sayfalar okunur; kimseye mesaj atılmaz. Müşteri adları yapay zekâyla sayfa metninden ayıklanır.
@@ -53,7 +55,7 @@ function benzerVar(n, kume) {
 }
 
 // Sayfanın düz metni + bağlantı adresleri (portföylerde işletme adı çoğu zaman yalnızca adreste geçer: /projeler/ozyurek-vinc/)
-async function sayfaMetni(url) {
+async function sayfaMetni(url, logoDeseni) {
   const ctl = new AbortController();
   const zaman = setTimeout(() => ctl.abort(), 20000);
   try {
@@ -63,7 +65,8 @@ async function sayfaMetni(url) {
     const baglantilar = [...new Set([...html.matchAll(/href=["']([^"'#?]+)["']/gi)].map(m => m[1]).filter(h => /\/(proje|projeler|isler|referans|portfolyo|portfolio|calisma|work)/i.test(h)))].slice(0, 300);
     const metin = html.replace(/<(script|style|noscript|svg)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ")
       .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&rsquo;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
-    return (metin.slice(0, 24000) + "\n\nSayfadaki proje bağlantıları:\n" + baglantilar.join("\n")).slice(0, 30000);
+    const logolar = logoDeseni ? [...new Set((html.replace(/\\\//g, "/").match(/https?:\/\/[^"'\s<>()&]+\.(?:png|jpe?g|webp|gif|svg)/gi) || []).filter(u => new RegExp(logoDeseni, "i").test(u)).map(u => u.replace(/-\d+x\d+(?=\.\w+$)/, "")))] : [];
+    return { metin: (metin.slice(0, 24000) + "\n\nSayfadaki proje bağlantıları:\n" + baglantilar.join("\n")).slice(0, 30000), logolar };
   } catch (e) {
     throw new Error(e.name === "AbortError" ? "sayfa yanıt vermedi" : e.message);
   } finally { clearTimeout(zaman); }
@@ -92,12 +95,20 @@ async function tara() {
   const kaynaklar = await ayarOku("rakip_kaynaklari", []);
   const gorulen = new Set(await ayarOku("rakip_gorulen", []));
   const [leads, clients] = await Promise.all([rest("leads?select=business_name"), rest("clients?select=name")]);
+  const logoKaydi = await ayarOku("rakip_logolar", {});
   const bilinen = new Set([...(leads || []).map(l => norm(l.business_name)), ...(clients || []).map(c => norm(c.name))]);
 
   const ozet = [], eklenecek = [], belirsiz = [];
   for (const k of kaynaklar) {
     try {
-      const liste = await musterileriAyikla(k.ajans, k.url, await sayfaMetni(k.url));
+      const sayfa = await sayfaMetni(k.url, k.logo);
+      let yeniLogo = 0;
+      if (k.logo) {
+        const eski = new Set(logoKaydi[k.ajans] || []);
+        yeniLogo = eski.size ? sayfa.logolar.filter(u => !eski.has(u)).length : 0;   // ilk taramada hepsi "bilinen" sayılır
+        logoKaydi[k.ajans] = [...new Set([...eski, ...sayfa.logolar])];
+      }
+      const liste = await musterileriAyikla(k.ajans, k.url, sayfa.metin);
       let yeni = 0;
       for (const m of liste) {
         const n = norm(m.ad);
@@ -108,7 +119,7 @@ async function tara() {
         if (!bolgede) { belirsiz.push({ ad: m.ad, ajans: k.ajans, sehir: m.sehir || "" }); continue; }
         eklenecek.push({ m, k });
       }
-      ozet.push({ ajans: k.ajans, durum: "tamam", bulunan: liste.length, yeni });
+      ozet.push({ ajans: k.ajans, url: k.url, durum: "tamam", bulunan: liste.length, yeni, ...(yeniLogo ? { yeniLogo } : {}) });
     } catch (e) {
       ozet.push({ ajans: k.ajans, durum: "hata", hata: String(e.message || e).slice(0, 120) });
     }
@@ -124,6 +135,7 @@ async function tara() {
   eklenecek.slice(GUNLUK_SINIR).forEach(({ m }) => gorulen.delete(norm(m.ad)));
   if (satirlar.length) await rest("leads", { method: "POST", body: JSON.stringify(satirlar) });
   await ayarYaz("rakip_gorulen", [...gorulen].sort());
+  await ayarYaz("rakip_logolar", logoKaydi);
   const sonuc = { tarih: new Date().toISOString(), eklenen: satirlar.map(s => ({ ad: s.business_name, kaynak: s.source })), belirsiz: belirsiz.slice(0, 50), kaynaklar: ozet };
   await ayarYaz("rakip_son_tarama", sonuc);
   return sonuc;
@@ -143,3 +155,4 @@ exports.handler = async () => {
 exports.tara = tara;
 exports.norm = norm;
 exports.benzerVar = benzerVar;
+exports.sayfaMetni = sayfaMetni;
