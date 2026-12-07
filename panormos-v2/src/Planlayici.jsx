@@ -82,6 +82,76 @@ async function kapakHazirla(dosya) {
     return await new Promise((tamam, hata) => tuval.toBlob(b => b ? tamam(b) : hata(new Error("Kapak fotoğrafı hazırlanamadı.")), "image/jpeg", 0.92));
   } finally { URL.revokeObjectURL(adres); }
 }
+// ── Görseli Instagram'a uygun hazırlama ──
+// Instagram akışı 1080 px genişlikte gösterir; çok büyük, PNG ya da geniş renk profilli (iPhone / Photoshop "Display P3",
+// "Adobe RGB") görselleri kendisi küçültüp dönüştürürken kalite ve renk bozuluyordu. Burada görsel bir kez, yüksek kalitede
+// (adım adım küçültme, sRGB, JPEG %95) 1080 px'e getirilir. Oranı Instagram'ın kabul etmediği ya da kaydırmalıda ilk
+// görselden farklı olan görseller kırpılmasın diye kenarlarına görselin kendi kenar rengiyle boşluk eklenir.
+const IG_GENISLIK = 1080;
+const oranSinirla = (o, tur) => tur === "story" ? 9 / 16 : Math.min(1.91, Math.max(0.8, o));
+async function gorselAc(kaynak) {
+  const adres = typeof kaynak === "string" ? kaynak : URL.createObjectURL(kaynak);
+  try {
+    return await new Promise((tamam, hata) => { const i = new Image(); i.crossOrigin = "anonymous"; i.onload = () => tamam(i); i.onerror = () => hata(new Error("Görsel açılamadı.")); i.src = adres; });
+  } finally { if (typeof kaynak !== "string") setTimeout(() => URL.revokeObjectURL(adres), 0); }
+}
+async function videoBilgisi(kaynak) {
+  const adres = typeof kaynak === "string" ? kaynak : URL.createObjectURL(kaynak);
+  try {
+    return await new Promise((tamam) => {
+      const v = document.createElement("video"); v.preload = "metadata"; v.muted = true;
+      const zaman = setTimeout(() => tamam(null), 8000);
+      v.onloadedmetadata = () => { clearTimeout(zaman); tamam({ en: v.videoWidth, boy: v.videoHeight, sure: v.duration || 0 }); };
+      v.onerror = () => { clearTimeout(zaman); tamam(null); };
+      v.src = adres;
+    });
+  } finally { if (typeof kaynak !== "string") setTimeout(() => URL.revokeObjectURL(adres), 0); }
+}
+// Dosyanın başında geniş renk profili adı geçiyor mu (JPEG/PNG içindeki ICC profili)
+async function genisRenkMi(dosya) {
+  try { const t = new TextDecoder("latin1").decode(await dosya.slice(0, 262144).arrayBuffer()); return /Display P3|Adobe RGB|ProPhoto|DCI-P3|Rec\.? ?2020/i.test(t); } catch (e) { return false; }
+}
+// Kenar şeridinin ortalama rengi (boşluk bu renkle doldurulur, görselin devamı gibi durur)
+function kenarRengi(img) {
+  const k = document.createElement("canvas"); k.width = 32; k.height = 32;
+  const c = k.getContext("2d"); c.drawImage(img, 0, 0, 32, 32);
+  const d = c.getImageData(0, 0, 32, 32).data; let r = 0, g = 0, b = 0, n = 0;
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) { if (x > 1 && x < 30 && y > 1 && y < 30) continue; const i = (y * 32 + x) * 4; r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+  return `rgb(${Math.round(r / n)},${Math.round(g / n)},${Math.round(b / n)})`;
+}
+// Büyük görseli yarıya yarıya küçültür (tek adımda küçültmek ayrıntıyı bulanıklaştırır)
+function kaliteliKucult(img, en, boy) {
+  let kaynak = img, ke = img.naturalWidth || img.width, kb = img.naturalHeight || img.height;
+  while (ke / 2 >= en && kb / 2 >= boy) {
+    const t = document.createElement("canvas"); t.width = Math.round(ke / 2); t.height = Math.round(kb / 2);
+    const c = t.getContext("2d"); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = "high"; c.drawImage(kaynak, 0, 0, t.width, t.height);
+    kaynak = t; ke = t.width; kb = t.height;
+  }
+  return kaynak;
+}
+// dosya: File; tur: post | carousel | story; hedefOran: kaydırmalıda ilk görselin oranı (en/boy)
+async function gorselHazirla(dosya, tur, hedefOran = null) {
+  const img = await gorselAc(dosya);
+  const en0 = img.naturalWidth, boy0 = img.naturalHeight, oran0 = en0 / boy0;
+  const oran = hedefOran || oranSinirla(oran0, tur);
+  const oranFarkli = Math.abs(oran - oran0) / oran > 0.01;
+  const jpeg = /jpe?g/i.test(dosya.type);
+  // Zaten uygunsa hiç dokunulmaz (yeniden sıkıştırma da kalite kaybıdır)
+  if (jpeg && !oranFarkli && en0 <= IG_GENISLIK && dosya.size < 8 * 1048576 && !(await genisRenkMi(dosya))) return { dosya, degisti: false };
+  const hedefEn = Math.min(IG_GENISLIK, Math.max(en0, Math.round(boy0 * oran)));
+  const hedefBoy = Math.round(hedefEn / oran);
+  // Görsel tuvale kırpılmadan sığdırılır, kalan yer kenar rengiyle dolar
+  const olcek = Math.min(hedefEn / en0, hedefBoy / boy0);
+  const ce = Math.round(en0 * olcek), cb = Math.round(boy0 * olcek);
+  const tuval = document.createElement("canvas"); tuval.width = hedefEn; tuval.height = hedefBoy;
+  const c = tuval.getContext("2d");
+  c.fillStyle = oranFarkli ? kenarRengi(img) : "#fff"; c.fillRect(0, 0, hedefEn, hedefBoy);
+  c.imageSmoothingEnabled = true; c.imageSmoothingQuality = "high";
+  c.drawImage(kaliteliKucult(img, ce, cb), Math.round((hedefEn - ce) / 2), Math.round((hedefBoy - cb) / 2), ce, cb);
+  const blob = await new Promise((tamam, hata) => tuval.toBlob(b => b ? tamam(b) : hata(new Error("Görsel hazırlanamadı.")), "image/jpeg", 0.95));
+  const ad = dosya.name.replace(/\.[^.]+$/, "") + ".jpg";
+  return { dosya: new File([blob], ad, { type: "image/jpeg" }), degisti: true, bosluk: oranFarkli };
+}
 const mbYaz = (b) => (b / 1048576).toFixed(b >= 10485760 ? 0 : 1) + " MB";
 
 const hesapAdi = (bag, igId) => { const l = musteriHesaplari(bag); const h = igId ? l.find(x => x.id === String(igId)) : l[0]; return h ? `@${h.kullanici || h.id}` : ""; };
@@ -296,6 +366,42 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
   }, [eskiYollar]);
   const onizlemeOrani = form.icerik_turu === "story" || form.icerik_turu === "reels" ? "9 / 16" : form.icerik_turu === "post" && tumDosyalar[0]?.tur === "video" ? "9 / 16" : "4 / 5";
   const kapakVideo = useRef(null);
+  // Seçilen dosyaların ölçüleri: kalite ve kırpılma uyarıları için (dosya → { en, boy, sure?, boyut })
+  const [olcu, setOlcu] = useState(new Map());
+  const olcuAnahtar = tumDosyalar.map(d => d.yol || (d.dosya && d.dosya.name + d.dosya.size) || "").join("|") + "|" + Object.keys(onizleme).length;
+  useEffect(() => {
+    let iptal = false;
+    (async () => {
+      const m = new Map();
+      for (const d of tumDosyalar) {
+        const anahtar = d.yol || (d.dosya && d.dosya.name + d.dosya.size);
+        const kaynak = d.dosya || onizleme[d.yol];
+        if (!kaynak) continue;
+        try {
+          if (d.tur === "video") { const b = await videoBilgisi(kaynak); if (b) m.set(anahtar, { ...b, boyut: d.dosya?.size || 0 }); }
+          else { const i = await gorselAc(kaynak); m.set(anahtar, { en: i.naturalWidth, boy: i.naturalHeight, boyut: d.dosya?.size || 0 }); }
+        } catch (e) { /* ölçü okunamadı */ }
+      }
+      if (!iptal) setOlcu(m);
+    })();
+    return () => { iptal = true; };
+  }, [olcuAnahtar]);
+  const olcuOf = (d) => olcu.get(d.yol || (d.dosya && d.dosya.name + d.dosya.size));
+  const ilkOlcu = tumDosyalar[0] ? olcuOf(tumDosyalar[0]) : null;
+  const kaydirmaOrani = form.icerik_turu === "carousel" && ilkOlcu ? oranSinirla(ilkOlcu.en / ilkOlcu.boy, "carousel") : null;
+  const uyarilar = [];
+  tumDosyalar.forEach((d, i) => {
+    const o = olcuOf(d); if (!o) return;
+    const no = tumDosyalar.length > 1 ? `${i + 1}. dosya` : "Dosya";
+    if (d.tur === "video") {
+      const mbps = o.sure && o.boyut ? (o.boyut * 8 / o.sure / 1e6) : 0;
+      if (Math.max(o.en, o.boy) > 1920) uyarilar.push(`${no} ${o.en}×${o.boy} (4K). Instagram bunu 1080p'ye kendisi indirirken görüntü belirgin şekilde bozulur; videoyu 1080×1920 olarak dışa aktarın.`);
+      if (mbps > 25) uyarilar.push(`${no} çok yüksek bit hızında (${mbps.toFixed(0)} Mbps). Instagram 25 Mbps üstünü sert sıkıştırır; 10–16 Mbps ile dışa aktarın.`);
+      if ((form.icerik_turu === "reels" || form.icerik_turu === "story") && Math.abs(o.en / o.boy - 9 / 16) > 0.02) uyarilar.push(`${no} dikey 9:16 değil (${o.en}×${o.boy}); Instagram kenarlarını kırpar ya da siyah bant ekler.`);
+      if (form.icerik_turu === "carousel" && kaydirmaOrani && Math.abs(o.en / o.boy - kaydirmaOrani) / kaydirmaOrani > 0.02) uyarilar.push(`${no} (video) ilk dosyayla aynı oranda değil; Instagram videoyu ilk dosyanın oranına göre kırpar. Videoyu ${kaydirmaOrani > 0.99 && kaydirmaOrani < 1.01 ? "kare" : "aynı oranda"} dışa aktarın.`);
+    }
+  });
+  const boslukEklenecek = form.icerik_turu === "carousel" && kaydirmaOrani ? tumDosyalar.filter((d, i) => i > 0 && d.dosya && d.tur === "resim" && olcuOf(d) && Math.abs(olcuOf(d).en / olcuOf(d).boy - kaydirmaOrani) / kaydirmaOrani > 0.01).length : 0;
   useEffect(() => {
     setVideoSure(0);
     if (!ilkVideo) { setVideoAdres(""); return; }
@@ -342,12 +448,22 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
     setKaydediyor(true);
     try {
       const yuklenen = [];
-      const toplamBoyut = form.yeniDosyalar.reduce((t, f) => t + f.size, 0);
-      let bitenBoyut = 0;
+      // Görseller Instagram'a uygun hazırlanır (1080 px, sRGB, kırpılmasın diye gerekirse kenar boşluğu)
+      const hazir = [];
       for (let i = 0; i < form.yeniDosyalar.length; i++) {
-        const f = form.yeniDosyalar[i];
+        const f0 = form.yeniDosyalar[i];
+        if (!f0.type.startsWith("image/")) { hazir.push(f0); continue; }
+        setYukleme({ sira: i + 1, toplam: form.yeniDosyalar.length, ad: `${f0.name} hazırlanıyor`, yuzde: 0, yuklenen: 0, boyut: f0.size, genelYuzde: 0 });
+        const ilkMi = (form.dosyalar || []).length === 0 && i === 0;
+        try { hazir.push((await gorselHazirla(f0, form.icerik_turu, form.icerik_turu === "carousel" && !ilkMi ? kaydirmaOrani : null)).dosya); }
+        catch (e) { hazir.push(f0); }
+      }
+      const toplamBoyut = hazir.reduce((t, f) => t + f.size, 0);
+      let bitenBoyut = 0;
+      for (let i = 0; i < hazir.length; i++) {
+        const f = hazir[i];
         const yol = `${form.client_id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${guvenliAd(f.name)}`;
-        setYukleme({ sira: i + 1, toplam: form.yeniDosyalar.length, ad: f.name, yuzde: 0, yuklenen: 0, boyut: f.size, genelYuzde: Math.round(bitenBoyut / Math.max(1, toplamBoyut) * 100) });
+        setYukleme({ sira: i + 1, toplam: hazir.length, ad: f.name, yuzde: 0, yuklenen: 0, boyut: f.size, genelYuzde: Math.round(bitenBoyut / Math.max(1, toplamBoyut) * 100) });
         try {
           await depoyaYukleIlerlemeli("planlayici", yol, f, (oran, yuklenenB) => setYukleme(y => y && ({ ...y, yuzde: Math.round(oran * 100), yuklenen: yuklenenB, genelYuzde: Math.round((bitenBoyut + yuklenenB) / Math.max(1, toplamBoyut) * 100) })));
         } catch (e) { throw new Error(`${f.name} yüklenemedi: ${e.message}`); }
@@ -412,6 +528,11 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
         {d.tur === "video" && tumDosyalar.length > 1 && <span style={{ position: "absolute", bottom: 5, left: 5, fontSize: 10.5, color: "#fff", background: "rgba(0,0,0,.6)", borderRadius: 7, padding: "2px 6px" }}>video</span>}
         <button type="button" onClick={() => cikar(i)} title={d.ad} style={{ position: "absolute", top: 5, right: 5, border: "none", borderRadius: 8, background: "rgba(0,0,0,.65)", color: "#fff", width: 24, height: 24, cursor: "pointer", fontSize: 12 }}>✕</button>
       </div>; })}</div>}
+      {tumDosyalar.some(d => d.dosya && d.tur === "resim") && <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 6 }}>Görseller kaydederken Instagram'ın en iyi gösterdiği ölçüye (1080 px, sRGB renk, yüksek kalite) hazırlanır; böylece Instagram ikinci kez bozarak küçültmez.{boslukEklenecek ? ` ${boslukEklenecek} görselin oranı ilk görselden farklı: Instagram kırpmasın diye kenarlarına görselin kendi renginde boşluk eklenecek.` : ""}</div>}
+      {uyarilar.length > 0 && <div style={{ fontSize: 11.5, marginTop: 8, padding: "8px 11px", borderRadius: 9, background: T.amberDim || "rgba(245,166,35,.12)", color: T.textPrimary, lineHeight: 1.55 }}>
+        <b>Kalite uyarısı</b>{uyarilar.map((u, i) => <div key={i}>• {u}</div>)}
+        <div style={{ color: T.textMuted, marginTop: 4 }}>En iyi sonuç için video ayarı: 1080×1920 (Reels/hikâye) ya da 1080×1350 (kaydırmalı), H.264, 30 fps, 10–16 Mbps, ses AAC 48 kHz.</div>
+      </div>}
       {tumDosyalar.length > 0 && <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 6 }}>{tumDosyalar.length === 1 ? `${tumDosyalar[0].ad}${tumDosyalar[0].dosya ? ` · ${(tumDosyalar[0].dosya.size / 1048576).toFixed(1)} MB` : ""}` : `${tumDosyalar.length} dosya · numaralar paylaşım sırasıdır`}</div>}
     </FormField>
     {kapakOlur && <FormField label="Kapak fotoğrafı">
