@@ -8493,6 +8493,9 @@ function LeadsPage({ refreshData, currentStaff }) {
   const [imp, setImp] = useState(null);             // Excel'den yükleme: { fileName, aoa, headerRow, map, city, district, source, busy }
   const [search, setSearch] = useState("");
   const [shown, setShown] = useState(50);           // uzun listelerde ilk 50 kayıt, "Daha Fazla Göster" ile artar
+  // Her sabah çalışan otomatik rakip takibinin son sonucu (netlify/functions/rakip-takip.cjs)
+  const [sonTarama, setSonTarama] = useState(null);
+  useEffect(() => { supabase.from('panel_settings').select('value').eq('key', 'rakip_son_tarama').then(({ data }) => { try { const v = data?.[0]?.value; setSonTarama(v ? (typeof v === "string" ? JSON.parse(v) : v) : null); } catch (e) { setSonTarama(null); } }); }, []);
   const impFileRef = useRef(null);
 
   // Görüşmeyi kaydeder: geçmişe ekler, son görüşme ve sonraki takip tarihini yazar
@@ -8785,6 +8788,12 @@ function LeadsPage({ refreshData, currentStaff }) {
           <button key={f.id} onClick={() => { setFilter(f.id); setShown(50); }} style={{ fontSize: 12, fontWeight: filter === f.id ? 600 : 400, padding: "6px 12px", borderRadius: 8, background: filter === f.id ? T.amber : T.bgInput, color: filter === f.id ? T.white : T.textSecondary, border: `1px solid ${filter === f.id ? T.amber : T.border}`, cursor: "pointer" }}>{f.l}</button>
         ))}
       </div>
+      {filter === "rakip" && <div style={{ fontSize: 12.5, color: T.textSecondary, background: T.bgSurface, borderRadius: 10, padding: "10px 14px", marginBottom: 14, lineHeight: 1.6 }}>
+        <b style={{ color: T.textPrimary }}>Otomatik rakip takibi:</b> Her sabah 08:00'de rakip ajansların sitelerindeki portföy sayfalarına bakılır; Bandırma ve çevresinden yeni bir müşteri görünürse buraya kendiliğinden eklenir.{" "}
+        {!sonTarama ? "Henüz otomatik tarama yapılmadı; ilk tarama yarın sabah."
+          : sonTarama.hata ? <span style={{ color: T.redText }}>Son tarama ({new Date(sonTarama.tarih).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}) yapılamadı: {sonTarama.hata}</span>
+          : <>Son tarama {new Date(sonTarama.tarih).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}: {(sonTarama.kaynaklar || []).filter(k => k.durum === "tamam").length}/{(sonTarama.kaynaklar || []).length} site okundu, <b>{(sonTarama.eklenen || []).length} yeni işletme eklendi</b>{(sonTarama.eklenen || []).length ? ` (${sonTarama.eklenen.map(e => e.ad).join(", ")})` : ""}.{(sonTarama.belirsiz || []).length ? ` Şehri belli olmayan ${sonTarama.belirsiz.length} yeni müşteri eklenmedi.` : ""}{(sonTarama.kaynaklar || []).some(k => k.durum === "hata") ? ` Okunamayan: ${sonTarama.kaynaklar.filter(k => k.durum === "hata").map(k => k.ajans).join(", ")}.` : ""}</>}
+      </div>}
 
       <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 14 }}>
         <div style={{ flex: 1, maxWidth: 420 }}><Input placeholder="Ara: işletme, yetkili, telefon, sektör, adres" value={search} onChange={e => { setSearch(e.target.value); setShown(50); }} /></div>

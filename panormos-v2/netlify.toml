@@ -64,3 +64,7 @@
 # Instagram takipçi arşivi: her gece 23:30 (Türkiye) bağlı müşterilerin takipçi sayısı ve günlük hareket
 [functions."takipci-gunluk"]
   schedule = "30 20 * * *"
+
+# Rakip ajans takibi: her sabah 08:00 (Türkiye) rakiplerin portföy sayfalarındaki yeni müşterileri Soğuk Arama'ya ekler
+[functions."rakip-takip"]
+  schedule = "0 5 * * *"
