@@ -85,8 +85,8 @@ const CSS = `
 .kv-foto-bos{display:flex;align-items:center;justify-content:center;font-size:38px;font-weight:800;color:var(--kv-ana)}
 .kv-ad{font-size:25px;font-weight:800;letter-spacing:-.02em;margin:14px 0 4px;color:var(--kv-yazi);line-height:1.15}
 .kv-unvan{font-size:14.5px;color:var(--kv-soluk);font-weight:600;line-height:1.4}
-.kv-hizli{display:flex;justify-content:center;gap:8px;margin:20px 0 4px;flex-wrap:wrap}
-.kv-hizli a{display:flex;flex-direction:column;align-items:center;gap:7px;text-decoration:none;color:var(--kv-yazi);font-size:11.5px;font-weight:700;width:62px;text-align:center;line-height:1.2}
+.kv-hizli{display:flex;justify-content:center;gap:12px 8px;margin:20px 0 4px;flex-wrap:wrap}
+.kv-hizli a{display:flex;flex-direction:column;align-items:center;gap:7px;text-decoration:none;color:var(--kv-yazi);font-size:11.5px;font-weight:700;width:62px;text-align:center;line-height:1.2;overflow-wrap:anywhere}
 .kv-hizli span.kv-daire{width:52px;height:52px;border-radius:50%;background:var(--kv-kart);border:1px solid var(--kv-cizgi);display:flex;align-items:center;justify-content:center;color:var(--kv-ana-yazi)}
 .kv-govde{padding:0 18px}
 .kv-kaydet{width:100%;margin-top:18px;border:none;border-radius:14px;padding:15px 16px;font:inherit;font-size:15.5px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:9px;background:var(--kv-ana);color:var(--kv-ana-ustu)}
@@ -133,10 +133,13 @@ export function KartvizitGorunum({ k, onizleme = false }) {
     k.web && { tur: "web", ad: "Web sitesi", adres: adresDuzelt(k.web) },
     (k.konum || k.adres) && { tur: "konum", ad: "Konum", adres: k.konum ? adresDuzelt(k.konum) : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(k.adres)}` },
   ].filter(Boolean);
+  // Instagram ve eklenen diğer bağlantılar da üstteki simge sırasında gösterilir
+  const TUR_AD = { instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", youtube: "YouTube", linkedin: "LinkedIn", whatsapp: "WhatsApp", konum: "Konum", ilan: "İlanlar", eposta: "E-posta", telefon: "Telefon", web: "Web sitesi" };
   const baglantilar = [
-    k.instagram && { baslik: "Instagram", adres: instagramAdresi(k.instagram), alt: kisaAdres(instagramAdresi(k.instagram)), tur: "instagram" },
-    ...(Array.isArray(k.baglantilar) ? k.baglantilar : []).filter(b => b && b.adres).map(b => ({ baslik: b.baslik || kisaAdres(b.adres), adres: adresDuzelt(b.adres), alt: b.baslik ? kisaAdres(b.adres) : "", tur: turBul(adresDuzelt(b.adres)) })),
+    k.instagram && { tur: "instagram", ad: "Instagram", adres: instagramAdresi(k.instagram) },
+    ...(Array.isArray(k.baglantilar) ? k.baglantilar : []).filter(b => b && b.adres).map(b => { const adres = adresDuzelt(b.adres), tur = turBul(adres); return { tur, ad: b.baslik || TUR_AD[tur] || kisaAdres(adres), adres }; }),
   ].filter(Boolean);
+  const tumSimgeler = [...hizli, ...baglantilar];
   const isler = (Array.isArray(k.isler) ? k.isler : []).filter(i => i && (i.gorsel || i.baslik));
   const altSatir = [k.unvan, k.firma].filter(Boolean).join(" · ");
 
@@ -154,20 +157,12 @@ export function KartvizitGorunum({ k, onizleme = false }) {
         {k.foto ? <img className="kv-foto" src={k.foto} alt={k.ad_soyad || ""} onClick={() => setBuyukFoto(true)} style={{ cursor: "zoom-in" }} title="Büyüt" /> : <div className="kv-foto kv-foto-bos">{basHarfler || "?"}</div>}
         <h1 className="kv-ad">{k.ad_soyad || "Ad Soyad"}</h1>
         {altSatir && <div className="kv-unvan">{altSatir}</div>}
-        {hizli.length > 0 && <div className="kv-hizli">{hizli.map(h => <a key={h.tur} href={h.adres} target={/^(tel|mailto):/.test(h.adres) ? undefined : "_blank"} rel="noreferrer"><span className="kv-daire"><Simge tur={h.tur} boy={23} /></span>{h.ad}</a>)}</div>}
+        {tumSimgeler.length > 0 && <div className="kv-hizli">{tumSimgeler.map((h, i) => <a key={i} href={h.adres} target={/^(tel|mailto):/.test(h.adres) ? undefined : "_blank"} rel="noreferrer"><span className="kv-daire"><Simge tur={h.tur} boy={23} /></span>{h.ad}</a>)}</div>}
       </div>
       <div className="kv-govde">
         {(k.telefon || k.eposta) && <button type="button" className="kv-kaydet" onClick={() => rehbereKaydet(k)}><Simge tur="kisi" boy={21} /> Rehbere kaydet</button>}
         {k.telefon && <a className="kv-satir" style={{ marginTop: 12 }} href={`tel:+${telLink(k.telefon)}`}><span className="kv-kutu"><Simge tur="telefon" /></span><span className="kv-metin"><b>{k.telefon}</b><small>Cep telefonu</small></span></a>}
 
-        {baglantilar.length > 0 && <>
-          <div className="kv-baslik">Bağlantılar</div>
-          {baglantilar.map((b, i) => <a key={i} className="kv-satir" href={b.adres} target="_blank" rel="noreferrer">
-            <span className="kv-kutu"><Simge tur={b.tur} /></span>
-            <span className="kv-metin"><b>{b.baslik}</b>{b.alt && <small>{b.alt}</small>}</span>
-            <span className="kv-ok"><Simge tur="ok" boy={18} /></span>
-          </a>)}
-        </>}
 
         {k.hakkinda && <><div className="kv-baslik">Hakkında</div><p className="kv-hakkinda">{k.hakkinda}</p></>}
 
