@@ -86,7 +86,8 @@ const CSS = `
 .kv-ad{font-size:25px;font-weight:800;letter-spacing:-.02em;margin:14px 0 4px;color:var(--kv-yazi);line-height:1.15}
 .kv-unvan{font-size:14.5px;color:var(--kv-soluk);font-weight:600;line-height:1.4}
 .kv-hizli{display:flex;justify-content:center;gap:12px 8px;margin:20px 0 4px;flex-wrap:wrap}
-.kv-hizli a{display:flex;flex-direction:column;align-items:center;gap:7px;text-decoration:none;color:var(--kv-yazi);font-size:11.5px;font-weight:700;width:62px;text-align:center;line-height:1.2;overflow-wrap:anywhere}
+.kv-hizli a{display:flex;flex-direction:column;align-items:center;gap:7px;text-decoration:none;color:var(--kv-yazi);font-size:11.5px;font-weight:700;min-width:62px;max-width:100px;text-align:center;line-height:1.2;white-space:nowrap}
+.kv-hizli a .kv-etiket{display:block;max-width:100px;overflow:hidden;text-overflow:ellipsis}
 .kv-hizli span.kv-daire{width:52px;height:52px;border-radius:50%;background:var(--kv-kart);border:1px solid var(--kv-cizgi);display:flex;align-items:center;justify-content:center;color:var(--kv-ana-yazi)}
 .kv-govde{padding:0 18px}
 .kv-kaydet{width:100%;margin-top:18px;border:none;border-radius:14px;padding:15px 16px;font:inherit;font-size:15.5px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:9px;background:var(--kv-ana);color:var(--kv-ana-ustu)}
@@ -157,7 +158,7 @@ export function KartvizitGorunum({ k, onizleme = false }) {
         {k.foto ? <img className="kv-foto" src={k.foto} alt={k.ad_soyad || ""} onClick={() => setBuyukFoto(true)} style={{ cursor: "zoom-in" }} title="Büyüt" /> : <div className="kv-foto kv-foto-bos">{basHarfler || "?"}</div>}
         <h1 className="kv-ad">{k.ad_soyad || "Ad Soyad"}</h1>
         {altSatir && <div className="kv-unvan">{altSatir}</div>}
-        {tumSimgeler.length > 0 && <div className="kv-hizli">{tumSimgeler.map((h, i) => <a key={i} href={h.adres} target={/^(tel|mailto):/.test(h.adres) ? undefined : "_blank"} rel="noreferrer"><span className="kv-daire"><Simge tur={h.tur} boy={23} /></span>{h.ad}</a>)}</div>}
+        {tumSimgeler.length > 0 && <div className="kv-hizli">{tumSimgeler.map((h, i) => <a key={i} href={h.adres} target={/^(tel|mailto):/.test(h.adres) ? undefined : "_blank"} rel="noreferrer"><span className="kv-daire"><Simge tur={h.tur} boy={23} /></span><span className="kv-etiket">{h.ad}</span></a>)}</div>}
       </div>
       <div className="kv-govde">
         {(k.telefon || k.eposta) && <button type="button" className="kv-kaydet" onClick={() => rehbereKaydet(k)}><Simge tur="kisi" boy={21} /> Rehbere kaydet</button>}
