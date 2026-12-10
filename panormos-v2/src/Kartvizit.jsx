@@ -85,9 +85,9 @@ const CSS = `
 .kv-foto-bos{display:flex;align-items:center;justify-content:center;font-size:38px;font-weight:800;color:var(--kv-ana)}
 .kv-ad{font-size:25px;font-weight:800;letter-spacing:-.02em;margin:14px 0 4px;color:var(--kv-yazi);line-height:1.15}
 .kv-unvan{font-size:14.5px;color:var(--kv-soluk);font-weight:600;line-height:1.4}
-.kv-hizli{display:flex;justify-content:center;gap:12px;margin:20px 0 4px;flex-wrap:wrap}
-.kv-hizli a{display:flex;flex-direction:column;align-items:center;gap:7px;text-decoration:none;color:var(--kv-yazi);font-size:11.5px;font-weight:700;width:68px}
-.kv-hizli span.kv-daire{width:54px;height:54px;border-radius:50%;background:var(--kv-kart);border:1px solid var(--kv-cizgi);display:flex;align-items:center;justify-content:center;color:var(--kv-ana-yazi)}
+.kv-hizli{display:flex;justify-content:center;gap:8px;margin:20px 0 4px;flex-wrap:wrap}
+.kv-hizli a{display:flex;flex-direction:column;align-items:center;gap:7px;text-decoration:none;color:var(--kv-yazi);font-size:11.5px;font-weight:700;width:62px;text-align:center;line-height:1.2}
+.kv-hizli span.kv-daire{width:52px;height:52px;border-radius:50%;background:var(--kv-kart);border:1px solid var(--kv-cizgi);display:flex;align-items:center;justify-content:center;color:var(--kv-ana-yazi)}
 .kv-govde{padding:0 18px}
 .kv-kaydet{width:100%;margin-top:18px;border:none;border-radius:14px;padding:15px 16px;font:inherit;font-size:15.5px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:9px;background:var(--kv-ana);color:var(--kv-ana-ustu)}
 .kv-baslik{font-size:11.5px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--kv-soluk);margin:28px 4px 10px}
@@ -130,10 +130,10 @@ export function KartvizitGorunum({ k, onizleme = false }) {
     k.telefon && { tur: "telefon", ad: "Ara", adres: `tel:+${telLink(k.telefon)}` },
     (k.whatsapp || k.telefon) && { tur: "whatsapp", ad: "WhatsApp", adres: `https://wa.me/${telLink(k.whatsapp || k.telefon)}` },
     k.eposta && { tur: "eposta", ad: "E-posta", adres: `mailto:${k.eposta}` },
+    k.web && { tur: "web", ad: "Web sitesi", adres: adresDuzelt(k.web) },
     (k.konum || k.adres) && { tur: "konum", ad: "Konum", adres: k.konum ? adresDuzelt(k.konum) : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(k.adres)}` },
   ].filter(Boolean);
   const baglantilar = [
-    k.web && { baslik: "Web sitesi", adres: adresDuzelt(k.web), alt: kisaAdres(k.web), tur: "web" },
     k.instagram && { baslik: "Instagram", adres: instagramAdresi(k.instagram), alt: kisaAdres(instagramAdresi(k.instagram)), tur: "instagram" },
     ...(Array.isArray(k.baglantilar) ? k.baglantilar : []).filter(b => b && b.adres).map(b => ({ baslik: b.baslik || kisaAdres(b.adres), adres: adresDuzelt(b.adres), alt: b.baslik ? kisaAdres(b.adres) : "", tur: turBul(adresDuzelt(b.adres)) })),
   ].filter(Boolean);
