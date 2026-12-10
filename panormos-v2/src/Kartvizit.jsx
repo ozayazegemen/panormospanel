@@ -78,6 +78,10 @@ const CSS = `
 .kv-logo{position:absolute;top:16px;right:16px;height:44px;max-width:150px;object-fit:contain;background:rgba(255,255,255,.94);border-radius:10px;padding:6px 10px}
 .kv-ust{padding:0 22px;margin-top:-58px;position:relative;text-align:center}
 .kv-foto{width:116px;height:116px;border-radius:50%;object-fit:cover;border:4px solid var(--kv-zemin);background:var(--kv-kart);display:block;margin:0 auto}
+.kv-buyuk{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;padding:20px;cursor:zoom-out;animation:kvBuyuk .18s ease-out}
+.kv-buyuk img{width:min(92vw,560px);height:min(92vw,560px);object-fit:cover;border-radius:50%;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.kv-buyuk button{position:absolute;top:14px;right:14px;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.15);color:#fff;font-size:28px;line-height:1;cursor:pointer}
+@keyframes kvBuyuk{from{opacity:0}to{opacity:1}}
 .kv-foto-bos{display:flex;align-items:center;justify-content:center;font-size:38px;font-weight:800;color:var(--kv-ana)}
 .kv-ad{font-size:25px;font-weight:800;letter-spacing:-.02em;margin:14px 0 4px;color:var(--kv-yazi);line-height:1.15}
 .kv-unvan{font-size:14.5px;color:var(--kv-soluk);font-weight:600;line-height:1.4}
@@ -107,6 +111,8 @@ const CSS = `
 
 // Kartvizitin görünümü. Panelde canlı önizleme için de kullanılır (onizleme: sayfa yüksekliği zorlanmaz).
 export function KartvizitGorunum({ k, onizleme = false }) {
+  const [buyukFoto, setBuyukFoto] = useState(false); // fotoğrafa dokununca büyük gösterilir
+  useEffect(() => { if (!buyukFoto) return; const kapat = (e) => { if (e.key === "Escape") setBuyukFoto(false); }; window.addEventListener("keydown", kapat); return () => window.removeEventListener("keydown", kapat); }, [buyukFoto]);
   const ana = /^#[0-9a-f]{6}$/i.test(k.renk || "") ? k.renk : "#1F2A44";
   const koyu = k.zemin === "koyu";
   const anaAcik = acikMi(ana);
@@ -140,8 +146,12 @@ export function KartvizitGorunum({ k, onizleme = false }) {
       <div className="kv-kapak" style={k.kapak ? { backgroundImage: `url(${k.kapak})` } : { background: `linear-gradient(135deg, ${ana}, ${ana}cc)` }}>
         {k.logo && <img className="kv-logo" src={k.logo} alt={k.firma || ""} />}
       </div>
+      {buyukFoto && k.foto && <div className="kv-buyuk" onClick={() => setBuyukFoto(false)} role="dialog" aria-label={k.ad_soyad || "Fotoğraf"}>
+        <img src={k.foto} alt={k.ad_soyad || ""} />
+        <button type="button" aria-label="Kapat" onClick={() => setBuyukFoto(false)}>×</button>
+      </div>}
       <div className="kv-ust">
-        {k.foto ? <img className="kv-foto" src={k.foto} alt={k.ad_soyad || ""} /> : <div className="kv-foto kv-foto-bos">{basHarfler || "?"}</div>}
+        {k.foto ? <img className="kv-foto" src={k.foto} alt={k.ad_soyad || ""} onClick={() => setBuyukFoto(true)} style={{ cursor: "zoom-in" }} title="Büyüt" /> : <div className="kv-foto kv-foto-bos">{basHarfler || "?"}</div>}
         <h1 className="kv-ad">{k.ad_soyad || "Ad Soyad"}</h1>
         {altSatir && <div className="kv-unvan">{altSatir}</div>}
         {hizli.length > 0 && <div className="kv-hizli">{hizli.map(h => <a key={h.tur} href={h.adres} target={/^(tel|mailto):/.test(h.adres) ? undefined : "_blank"} rel="noreferrer"><span className="kv-daire"><Simge tur={h.tur} boy={23} /></span>{h.ad}</a>)}</div>}
