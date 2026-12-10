@@ -65,8 +65,10 @@ async function gorselYukle(dosya, kartId, enBuyuk = 1400) {
 }
 
 // Fotoğrafı yuvarlak çerçeveye elle yerleştirme: sürükle, büyüt/küçült (kaydırıcı, fare tekerleği ya da iki parmak)
-const CERCEVE = 280, CIKTI = 800;
-function FotoYerlestir({ kaynak, onTamam, onIptal }) {
+// oran: en/boy (kişi fotoğrafı 1, kapak 16/5); yuvarlak: kişi fotoğrafında çerçeve daire
+function FotoYerlestir({ kaynak, onTamam, onIptal, oran = 1, yuvarlak = true, ciktiEn = 800, baslik = "Fotoğrafı yerleştir" }) {
+  const CE = oran >= 1 ? 300 : Math.round(300 * oran), CB = Math.round(CE / oran);
+  const CIKTI_EN = ciktiEn, CIKTI_BOY = Math.round(ciktiEn / oran);
   const [img, setImg] = useState(null);
   const [hata, setHata] = useState("");
   const [zum, setZum] = useState(1);
@@ -81,12 +83,12 @@ function FotoYerlestir({ kaynak, onTamam, onIptal }) {
     i.src = typeof kaynak === "string" ? kaynak + (kaynak.includes("?") ? "&" : "?") + "y=1" : adres;
     return () => { if (typeof kaynak !== "string") URL.revokeObjectURL(adres); };
   }, [kaynak]);
-  const taban = img ? Math.max(CERCEVE / img.naturalWidth, CERCEVE / img.naturalHeight) : 1;
+  const taban = img ? Math.max(CE / img.naturalWidth, CB / img.naturalHeight) : 1;
   const olcek = taban * zum;
   // Görsel çerçevenin dışında boşluk bırakmasın
   const sinirla = (p, z = zum) => {
     if (!img) return p;
-    const yx = Math.max(0, (img.naturalWidth * taban * z - CERCEVE) / 2), yy = Math.max(0, (img.naturalHeight * taban * z - CERCEVE) / 2);
+    const yx = Math.max(0, (img.naturalWidth * taban * z - CE) / 2), yy = Math.max(0, (img.naturalHeight * taban * z - CB) / 2);
     return { x: Math.min(yx, Math.max(-yx, p.x)), y: Math.min(yy, Math.max(-yy, p.y)) };
   };
   const zumAyarla = (z) => { const yeni = Math.min(5, Math.max(1, z)); setZum(yeni); setKonum(p => sinirla(p, yeni)); };
@@ -105,24 +107,24 @@ function FotoYerlestir({ kaynak, onTamam, onIptal }) {
   async function tamam() {
     setMesgul(true);
     try {
-      const t = document.createElement("canvas"); t.width = CIKTI; t.height = CIKTI;
+      const t = document.createElement("canvas"); t.width = CIKTI_EN; t.height = CIKTI_BOY;
       const c = t.getContext("2d"); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = "high";
-      c.fillStyle = "#fff"; c.fillRect(0, 0, CIKTI, CIKTI);
-      const k = CIKTI / CERCEVE, en = img.naturalWidth * olcek * k, boy = img.naturalHeight * olcek * k;
-      c.drawImage(img, CIKTI / 2 + konum.x * k - en / 2, CIKTI / 2 + konum.y * k - boy / 2, en, boy);
+      c.fillStyle = "#fff"; c.fillRect(0, 0, CIKTI_EN, CIKTI_BOY);
+      const k = CIKTI_EN / CE, en = img.naturalWidth * olcek * k, boy = img.naturalHeight * olcek * k;
+      c.drawImage(img, CIKTI_EN / 2 + konum.x * k - en / 2, CIKTI_BOY / 2 + konum.y * k - boy / 2, en, boy);
       const blob = await new Promise((ok) => t.toBlob(ok, "image/jpeg", 0.92));
       if (!blob) throw new Error("Fotoğraf hazırlanamadı.");
       await onTamam(new File([blob], "foto.jpg", { type: "image/jpeg" }));
     } catch (e) { setHata(e.message || String(e)); setMesgul(false); }
   }
   return <div style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }} onClick={e => { if (e.target === e.currentTarget && !mesgul) onIptal(); }}>
-    <div style={{ background: T.bgCard, borderRadius: 18, padding: 20, width: "100%", maxWidth: 360, boxShadow: T.shadow }}>
-      <div className="pm-baslik" style={{ fontSize: 16, color: T.textPrimary, marginBottom: 4 }}>Fotoğrafı yerleştir</div>
+    <div style={{ background: T.bgCard, borderRadius: 18, padding: 20, width: "100%", maxWidth: Math.max(360, CE + 40), boxShadow: T.shadow }}>
+      <div className="pm-baslik" style={{ fontSize: 16, color: T.textPrimary, marginBottom: 4 }}>{baslik}</div>
       <div style={{ fontSize: 12.5, color: T.textMuted, marginBottom: 14, lineHeight: 1.5 }}>Fotoğrafı sürükleyerek kaydırın; büyütmek için alttaki çubuğu ya da iki parmağınızı kullanın.</div>
       <div onPointerDown={bas} onPointerMove={oynat} onPointerUp={birak} onPointerCancel={birak} onWheel={e => zumAyarla(zum * (e.deltaY < 0 ? 1.08 : 1 / 1.08))}
-        style={{ width: CERCEVE, height: CERCEVE, margin: "0 auto", position: "relative", overflow: "hidden", borderRadius: 14, background: "#111", touchAction: "none", cursor: "grab", userSelect: "none" }}>
+        style={{ width: CE, height: CB, margin: "0 auto", position: "relative", overflow: "hidden", borderRadius: 14, background: "#111", touchAction: "none", cursor: "grab", userSelect: "none" }}>
         {img && <img src={img.src} alt="" draggable={false} style={{ position: "absolute", left: "50%", top: "50%", width: img.naturalWidth * olcek, height: img.naturalHeight * olcek, maxWidth: "none", transform: `translate(calc(-50% + ${konum.x}px), calc(-50% + ${konum.y}px))`, pointerEvents: "none" }} />}
-        <div style={{ position: "absolute", inset: 0, borderRadius: "50%", boxShadow: "0 0 0 999px rgba(0,0,0,.55)", border: "2px solid rgba(255,255,255,.9)", pointerEvents: "none" }} />
+        <div style={{ position: "absolute", inset: 0, borderRadius: yuvarlak ? "50%" : 0, boxShadow: "0 0 0 999px rgba(0,0,0,.55)", border: "2px solid rgba(255,255,255,.9)", pointerEvents: "none" }} />
         {!img && !hata && <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 13 }}>Açılıyor…</div>}
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "14px 4px 4px" }}>
@@ -231,13 +233,14 @@ function Duzenle({ ilk, clients, mevcutAdresler, onGeri }) {
   // Kişinin fotoğrafı seçilince önce yerleştirme ekranı açılır; "Tamam" deyince kırpılmış hali yüklenir
   const [yerlestir, setYerlestir] = useState(null);
   async function yerlesmisYukle(dosya) {
-    const url = await gorselYukle(dosya, k.id || "yeni", 800);
-    degis("foto", url); setYerlestir(null);
+    const alan = yerlestir.alan;
+    const url = await gorselYukle(dosya, k.id || "yeni", alan === "kapak" ? 1600 : 800);
+    degis(alan, url); setYerlestir(null);
   }
   async function gorselSec(e, alan, enBuyuk, sira) {
     const dosya = e.target.files?.[0]; e.target.value = "";
     if (!dosya) return;
-    if (alan === "foto" && dosya.type.startsWith("image/") && dosya.type !== "image/svg+xml") { setYerlestir(dosya); return; }
+    if ((alan === "foto" || alan === "kapak") && dosya.type.startsWith("image/") && dosya.type !== "image/svg+xml") { setYerlestir({ alan, kaynak: dosya }); return; }
     setHata(""); setMesgul(alan + (sira ?? ""));
     try {
       const url = await gorselYukle(dosya, k.id || "yeni", enBuyuk);
@@ -254,7 +257,7 @@ function Duzenle({ ilk, clients, mevcutAdresler, onGeri }) {
           {mesgul === alan ? "Yükleniyor…" : (k[alan] ? "Değiştir" : "Yükle")}
           <input type="file" accept="image/*" onChange={e => gorselSec(e, alan, enBuyuk)} style={{ display: "none" }} />
         </label>
-        {alan === "foto" && k.foto && <Dugme onClick={() => setYerlestir(k.foto)}>Çerçeveye yerleştir</Dugme>}
+        {(alan === "foto" || alan === "kapak") && k[alan] && <Dugme onClick={() => setYerlestir({ alan, kaynak: k[alan] })}>Çerçeveye yerleştir</Dugme>}
         {k[alan] && <Dugme onClick={() => degis(alan, "")}>Kaldır</Dugme>}
       </div>
     </div>
@@ -267,7 +270,7 @@ function Duzenle({ ilk, clients, mevcutAdresler, onGeri }) {
   const kucukDugme = { border: `1px solid ${T.border}`, background: "transparent", color: T.textSecondary, borderRadius: 8, width: 30, height: 34, cursor: "pointer", fontFamily: "inherit", flexShrink: 0 };
 
   return <div>
-    {yerlestir && <FotoYerlestir kaynak={yerlestir} onIptal={() => setYerlestir(null)} onTamam={async (f) => { try { await yerlesmisYukle(f); } catch (err) { throw new Error("Fotoğraf yüklenemedi: " + (err.message || err)); } }} />}
+    {yerlestir && <FotoYerlestir kaynak={yerlestir.kaynak} {...(yerlestir.alan === "kapak" ? { oran: 16 / 5, yuvarlak: false, ciktiEn: 1600, baslik: "Kapak görselini yerleştir" } : {})} onIptal={() => setYerlestir(null)} onTamam={async (f) => { try { await yerlesmisYukle(f); } catch (err) { throw new Error("Fotoğraf yüklenemedi: " + (err.message || err)); } }} />}
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 14, flexWrap: "wrap" }}>
       <Dugme onClick={onGeri}>‹ Kartvizitler</Dugme>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

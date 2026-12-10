@@ -74,7 +74,7 @@ const CSS = `
 .kv-sayfa{min-height:100vh;min-height:100dvh;font-family:'Manrope',system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased;display:flex;justify-content:center;padding:0 0 40px}
 .kv-sayfa *{box-sizing:border-box}
 .kv-ic{width:100%;max-width:480px}
-.kv-kapak{height:150px;background-size:cover;background-position:center;position:relative}
+.kv-kapak{aspect-ratio:16/5;background-size:cover;background-position:center;position:relative}
 .kv-logo{position:absolute;top:16px;right:16px;height:44px;max-width:150px;object-fit:contain;background:rgba(255,255,255,.94);border-radius:10px;padding:6px 10px}
 .kv-ust{padding:0 22px;margin-top:-58px;position:relative;text-align:center}
 .kv-foto{width:116px;height:116px;border-radius:50%;object-fit:cover;border:4px solid var(--kv-zemin);background:var(--kv-kart);display:block;margin:0 auto}
