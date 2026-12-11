@@ -378,6 +378,7 @@ function Duzenle({ ilk, clients, mevcutAdresler, onGeri }) {
                 <Dugme tur="ana" onClick={async () => { const s = await qrSvg(adres); indir(URL.createObjectURL(new Blob([s], { type: "image/svg+xml" })), `qr-${k.slug}.svg`); }}>QR indir (baskı, SVG)</Dugme>
                 <Dugme onClick={async () => indir(await qrPng(adres), `qr-${k.slug}.png`)}>QR indir (PNG)</Dugme>
                 <Dugme onClick={() => { navigator.clipboard?.writeText(adres); setBilgi("Adres kopyalandı."); }}>Adresi kopyala</Dugme>
+                <Dugme onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(`Merhaba, dijital kartvizitim aşağıda. Telefon, WhatsApp, konum ve bağlantılarım tek sayfada; rehberinize de kaydedebilirsiniz.\n\n${adres}`)}`, "_blank")}>WhatsApp'ta gönder</Dugme>
               </div>
               <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 10, lineHeight: 1.55 }}>Baskı için: QR en az 2 × 2 cm, siyah, beyaz zemin üzerinde ve çevresindeki beyaz boşlukla birlikte kullanılmalı. Matbaaya SVG dosyasını verin; basmadan önce telefonla okutup deneyin.{k.okutma ? ` Bu kartvizit şimdiye kadar ${k.okutma} kez okutuldu.` : ""}</div>
             </div>
