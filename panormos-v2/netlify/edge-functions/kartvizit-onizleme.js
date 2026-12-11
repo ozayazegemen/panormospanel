@@ -16,7 +16,8 @@ export default async (req, context) => {
     const k = (await r.json())?.[0];
     if (!k) return yanit;
     const baslik = [k.ad_soyad, [k.unvan, k.firma].map(x => (x || "").trim()).filter(Boolean).join(" · ")].filter(Boolean).join(" — ");
-    const aciklama = ((k.hakkinda || "").trim() || "Dijital kartvizit: telefon, WhatsApp, konum ve bağlantılar tek sayfada.").slice(0, 200);
+    const aciklama = ((k.hakkinda || "").trim() || "Dijital kartvizit: telefon, WhatsApp, konum ve bağlantılar tek sayfada.");
+    const kisa = aciklama.length > 200 ? aciklama.slice(0, 200).replace(/\s+\S*$/, "") + "…" : aciklama;
     const gorsel = k.foto || k.logo || "";
     const adres = `https://panormosmedya.com/k/${slug}`;
     let html = await yanit.text();
@@ -24,12 +25,12 @@ export default async (req, context) => {
       .replace(/<title>[\s\S]*?<\/title>/i, `<title>${kac(baslik)}</title>`)
       .replace(/<meta[^>]+(property|name)="(og:[a-z_:]+|twitter:[a-z_:]+|description)"[^>]*>\s*/gi, "");
     const etiketler = [
-      `<meta name="description" content="${kac(aciklama)}" />`,
+      `<meta name="description" content="${kac(kisa)}" />`,
       `<meta property="og:type" content="profile" />`,
       `<meta property="og:site_name" content="${kac(k.firma || "Dijital kartvizit")}" />`,
       `<meta property="og:url" content="${adres}" />`,
       `<meta property="og:title" content="${kac(baslik)}" />`,
-      `<meta property="og:description" content="${kac(aciklama)}" />`,
+      `<meta property="og:description" content="${kac(kisa)}" />`,
       `<meta property="og:locale" content="tr_TR" />`,
       gorsel && `<meta property="og:image" content="${kac(gorsel)}" />`,
       `<meta name="twitter:card" content="summary" />`,
