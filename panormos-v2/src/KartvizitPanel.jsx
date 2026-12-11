@@ -238,13 +238,7 @@ function Duzenle({ ilk, clients, mevcutAdresler, onGeri }) {
     setKayitli(true);
     setBilgi(id ? "Kaydedildi. Kartvizit sayfası güncellendi." : "Kartvizit oluşturuldu. QR kodu aşağıdan indirebilirsiniz.");
   }
-  async function sil() {
-    if (!k.id) return onGeri();
-    if (!window.confirm(`${k.ad_soyad} kartviziti silinsin mi?\n\nBasılmış kartvizitlerdeki QR kod artık çalışmaz. Geçici olarak kapatmak için "Yayında" işaretini kaldırmak yeterlidir.`)) return;
-    const { error } = await supabase.from("kartvizitler").delete().eq("id", k.id);
-    if (error) return setHata("Silinemedi: " + error.message);
-    onGeri();
-  }
+
   // Görsel yüklemek için kartvizit önce kaydedilmiş olmalı (dosyalar kartvizitin klasörüne konur)
   // Kişinin fotoğrafı seçilince önce yerleştirme ekranı açılır; "Tamam" deyince kırpılmış hali yüklenir
   const [yerlestir, setYerlestir] = useState(null);
@@ -291,7 +285,6 @@ function Duzenle({ ilk, clients, mevcutAdresler, onGeri }) {
       <Dugme onClick={onGeri}>‹ Kartvizitler</Dugme>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {kayitli && <Dugme onClick={() => window.open(adres, "_blank")}>Sayfayı aç</Dugme>}
-        {k.id && <Dugme tur="tehlike" onClick={sil}>Sil</Dugme>}
         <Dugme tur="ana" onClick={kaydet} disabled={!!mesgul}>{mesgul === "kaydet" ? "Kaydediliyor…" : "Kaydet"}</Dugme>
       </div>
     </div>
@@ -375,7 +368,7 @@ function Duzenle({ ilk, clients, mevcutAdresler, onGeri }) {
             </div>
           </Alan>
           <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 14, fontSize: 13, color: T.textPrimary, cursor: "pointer" }}>
-            <input type="checkbox" checked={!!k.aktif} onChange={e => degis("aktif", e.target.checked)} /> Yayında (işaret kaldırılırsa QR okutulunca "kartvizit bulunamadı" görünür)
+            <input type="checkbox" checked={!!k.aktif} onChange={e => degis("aktif", e.target.checked)} /> Yayında (işaret kaldırılırsa QR okutulunca "kartvizit bulunamadı" görünür; tekrar işaretleyince aynı QR yine çalışır. Basılı QR bozulmasın diye kartvizit silinemez ve adresi değiştirilemez.)
           </label>
           {kayitli ? <div style={{ display: "flex", gap: 16, alignItems: "center", marginTop: 16, flexWrap: "wrap" }}>
             {qr && <img src={qr} alt="QR kod" style={{ width: 150, height: 150, borderRadius: 10, background: "#fff", border: `1px solid ${T.border}` }} />}
