@@ -68,20 +68,6 @@ async function depoyaYukleIlerlemeli(depo, yol, dosya, ilerleme) {
     xhr.send(dosya);
   });
 }
-// Kapak fotoğrafını Instagram'ın kabul ettiği JPEG'e çevirir (uzun kenar en çok 1920; kırpılmaz)
-async function kapakHazirla(dosya) {
-  const adres = URL.createObjectURL(dosya);
-  try {
-    const img = await new Promise((tamam, hata) => { const i = new Image(); i.onload = () => tamam(i); i.onerror = () => hata(new Error("Kapak fotoğrafı açılamadı.")); i.src = adres; });
-    const oran = Math.min(1, 1920 / Math.max(img.width, img.height));
-    const tuval = document.createElement("canvas");
-    tuval.width = Math.round(img.width * oran); tuval.height = Math.round(img.height * oran);
-    const c = tuval.getContext("2d");
-    c.fillStyle = "#fff"; c.fillRect(0, 0, tuval.width, tuval.height);
-    c.drawImage(img, 0, 0, tuval.width, tuval.height);
-    return await new Promise((tamam, hata) => tuval.toBlob(b => b ? tamam(b) : hata(new Error("Kapak fotoğrafı hazırlanamadı.")), "image/jpeg", 0.92));
-  } finally { URL.revokeObjectURL(adres); }
-}
 // ── Görsel tasarlandığı gibi paylaşılır ──
 // Panel görseli kırpmaz, boşluk eklemez, küçültmez. Instagram yalnız JPEG (en çok 8 MB, sRGB) aldığı için PNG/WebP ve
 // geniş renk profilli dosyalar aynı ölçüde, aynı kadrajla JPEG'e çevrilir. Instagram'ın almadığı oran (4:5'ten uzun,
@@ -485,7 +471,7 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
       const hepsi = [...(form.dosyalar || []), ...yuklenen].map(({ kapak, kapak_ms, ...d }) => d);
       if (kapakOlur && hepsi[0]) {
         if (form.kapakTur === "foto" && form.kapakDosya) {
-          const jpeg = await kapakHazirla(form.kapakDosya);
+          const jpeg = await gorselHazirla(form.kapakDosya) /* kapağa da dokunulmaz */;
           const yol = `${form.client_id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-kapak.jpg`;
           const { error: ke } = await supabase.storage.from("planlayici").upload(yol, jpeg, { contentType: "image/jpeg" });
           if (ke) throw new Error("Kapak fotoğrafı yüklenemedi: " + ke.message);
