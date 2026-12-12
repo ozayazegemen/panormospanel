@@ -43,7 +43,9 @@ export function useNotlar(currentStaff) {
     return () => { document.removeEventListener("visibilitychange", bak); clearInterval(t); };
   }, [yenile]);
   const banaAcik = sirala((notlar || []).filter(n => !n.yapildi && notBanaMi(n, currentStaff?.id)));
-  return { notlar, notHata, yenile, banaAcik };
+  // Ana sayfa ve menüdeki sayı: günü gelen (bugün ya da geçmiş) ve tarihsiz notlar; ileri tarihli not o gün gelince çıkar
+  const bugunluk = banaAcik.filter(n => !n.zaman || gunFarki(new Date(n.zaman)) <= 0);
+  return { notlar, notHata, yenile, banaAcik, bugunluk };
 }
 
 async function yapildiDegistir(n, yenile) {
@@ -108,7 +110,7 @@ function NotFormu({ ilk, clients, staff, currentStaff, yenile, onKapat }) {
     <FormField label="Kime">
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{kisiler.map(s => { const sec = f.atananlar.includes(s.id); return <button key={s.id} type="button" aria-pressed={sec} onClick={() => degis(s.id)}
         style={{ fontSize: 12.5, fontWeight: 700, padding: "8px 13px", borderRadius: 11, cursor: "pointer", border: `1.5px solid ${sec ? T.amber : T.border}`, background: sec ? T.amberDim : "transparent", color: sec ? T.amberText : T.textSecondary }}>{sec ? "✓ " : ""}{s.id === currentStaff.id ? "Ben" : s.name}</button>; })}</div>
-      <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 7 }}>Birden çok kişi seçebilirsiniz; not onların ana sayfasında görünür. Kimse seçilmezse not size kalır.</div>
+      <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 7 }}>Birden çok kişi seçebilirsiniz; not, seçtiğiniz gün onların ana sayfasında görünür (tarih yoksa hemen). Kimse seçilmezse not size kalır.</div>
     </FormField>
     <FormField label="Tarih ve saat">
       <div style={{ display: "flex", gap: 8 }}>
@@ -120,17 +122,17 @@ function NotFormu({ ilk, clients, staff, currentStaff, yenile, onKapat }) {
   </Modal>;
 }
 
-// Ana sayfadaki kutu: bana bırakılan, henüz yapılmamış notlar
+// Ana sayfadaki kutu: günü gelmiş, henüz yapılmamış notlarım
 export function BanaNotlar({ notBilgi, clients, staff, currentStaff, perms, setPage }) {
-  const { banaAcik, yenile } = notBilgi;
-  if (!banaAcik.length) return null;
+  const { bugunluk, yenile } = notBilgi;
+  if (!bugunluk.length) return null;
   return <div style={{ background: T.bgCard, border: `1.5px solid ${T.cardBorder}`, borderLeft: `6px solid ${T.amber}`, borderRadius: 18, padding: "18px 18px 12px", marginBottom: 18, boxShadow: T.shadow }}>
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 12 }}>
-      <div style={{ fontSize: 14, fontWeight: 800, color: T.textPrimary }}>📝 Yapılacak notların ({banaAcik.length})</div>
+      <div style={{ fontSize: 14, fontWeight: 800, color: T.textPrimary }}>📝 Yapılacak notların ({bugunluk.length})</div>
       <Btn onClick={() => setPage("notlar")} style={{ fontSize: 12 }}>Tüm notlar</Btn>
     </div>
-    {banaAcik.slice(0, 5).map(n => <NotSatiri key={n.id} n={n} {...{ clients, staff, currentStaff, perms, yenile }} />)}
-    {banaAcik.length > 5 && <div style={{ fontSize: 12, color: T.textMuted, padding: "2px 4px 8px" }}>{banaAcik.length - 5} not daha var.</div>}
+    {bugunluk.slice(0, 5).map(n => <NotSatiri key={n.id} n={n} {...{ clients, staff, currentStaff, perms, yenile }} />)}
+    {bugunluk.length > 5 && <div style={{ fontSize: 12, color: T.textMuted, padding: "2px 4px 8px" }}>{bugunluk.length - 5} not daha var.</div>}
   </div>;
 }
 

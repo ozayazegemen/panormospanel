@@ -5,7 +5,7 @@ import Kartvizit from "./Kartvizit.jsx";
 import KartvizitPage from "./KartvizitPanel.jsx";
 import PlanlayiciPage, { InstagramIstatistik, GorselStudyosu } from "./Planlayici.jsx";
 import ReklamlarPage from "./Reklamlar.jsx";
-import NotlarPage, { useNotlar, BanaNotlar } from "./Notlar.jsx";
+import NotlarPage, { useNotlar, BanaNotlar, zamanYaz } from "./Notlar.jsx";
 import { QrMusteriGiris, QrMusteriPanelSayfa, QrMusteriKayit } from "./QrMusteri.jsx";
 import EmlakSms from "./EmlakSms.jsx";
 import { FinansOzet, FinansDurum, GiderFaturalari, Tekrarlananlar, KasaTransfer, kasaDefteriYaz, FinansRaporlar, FinansTanimlar, KasaHareketListesi, tekrarlananlariOlustur, OtomatikBorclandirma, borclandirmalariOlustur } from "./Finans.jsx";
@@ -13200,7 +13200,7 @@ function NotificationBell({ clients, tasks, perms, setPage, currentStaff, notlar
   notlarim.forEach(n => {
     const geldi = n.zaman && new Date(n.zaman).getTime() <= Date.now();
     if (!geldi && n.olusturan_id === currentStaff?.id) return; // kendi yazdığım not yalnızca zamanı gelince uyarır
-    notifs.push({ icon: "📝", key: `not|${n.id}|${geldi ? "zamani" : "yeni"}`, title: geldi ? "Notun zamanı geldi" : "Sana not var", sub: [clients.find(c => c.id === n.client_id)?.name, n.metin].filter(Boolean).join(" · "), page: "notlar", sev: geldi ? "high" : "mid" });
+    notifs.push({ icon: "📝", key: `not|${n.id}|${geldi ? "zamani" : "yeni"}`, title: geldi ? "Notun zamanı geldi" : "Sana not var", sub: [n.zaman && zamanYaz(n.zaman), clients.find(c => c.id === n.client_id)?.name, n.metin].filter(Boolean).join(" · "), page: "notlar", sev: geldi ? "high" : "mid" });
   });
 
   if (revisionClients.length) {
@@ -15525,8 +15525,8 @@ export default function App() {
                   {item.id==="messages" && unreadMsgs>0 && (
                     <span style={{minWidth:18,height:18,padding:"0 5px",borderRadius:9,background:T.amber,color:"#fff",fontSize:10.5,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center"}}>{unreadMsgs}</span>
                   )}
-                  {item.id==="notlar" && notBilgi.banaAcik.length>0 && (
-                    <span style={{minWidth:18,height:18,padding:"0 5px",borderRadius:9,background:T.amber,color:"#fff",fontSize:10.5,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center"}}>{notBilgi.banaAcik.length}</span>
+                  {item.id==="notlar" && notBilgi.bugunluk.length>0 && (
+                    <span style={{minWidth:18,height:18,padding:"0 5px",borderRadius:9,background:T.amber,color:"#fff",fontSize:10.5,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center"}}>{notBilgi.bugunluk.length}</span>
                   )}
                   {item.id==="mail" && unreadMails>0 && (
                     <span style={{minWidth:18,height:18,padding:"0 5px",borderRadius:9,background:T.amber,color:"#fff",fontSize:10.5,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center"}}>{unreadMails}</span>
