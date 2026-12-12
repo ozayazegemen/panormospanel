@@ -82,16 +82,14 @@ async function kapakHazirla(dosya) {
     return await new Promise((tamam, hata) => tuval.toBlob(b => b ? tamam(b) : hata(new Error("Kapak fotoğrafı hazırlanamadı.")), "image/jpeg", 0.92));
   } finally { URL.revokeObjectURL(adres); }
 }
-// ── Görseli Instagram'a uygun hazırlama ──
-// Instagram akışı 1080 px genişlikte gösterir; çok büyük, PNG ya da geniş renk profilli (iPhone / Photoshop "Display P3",
-// "Adobe RGB") görselleri kendisi küçültüp dönüştürürken kalite ve renk bozuluyordu. Burada görsel bir kez, yüksek kalitede
-// (adım adım küçültme, sRGB, JPEG %95) 1080 px'e getirilir. Oranı Instagram'ın kabul etmediği ya da kaydırmalıda ilk
-// görselden farklı olan görseller kırpılmasın diye kenarlarına görselin kendi kenar rengiyle boşluk eklenir.
-const IG_GENISLIK = 1080;
-// Oranı tutturmak için kesilecek pay (0.0625 = görselin %6'sı); bu sınıra kadar kırpılır, üstünde boşluk eklenir
-const KIRPMA_SINIRI = 0.12;
-const kirpmaPayi = (o0, o) => 1 - Math.min(o0, o) / Math.max(o0, o);
-const oranSinirla = (o, tur) => tur === "story" ? 9 / 16 : Math.min(1.91, Math.max(0.8, o));
+// ── Görsel tasarlandığı gibi paylaşılır ──
+// Panel görseli kırpmaz, boşluk eklemez, küçültmez. Instagram yalnız JPEG (en çok 8 MB, sRGB) aldığı için PNG/WebP ve
+// geniş renk profilli dosyalar aynı ölçüde, aynı kadrajla JPEG'e çevrilir. Instagram'ın almadığı oran (4:5'ten uzun,
+// 1.91:1'den geniş) değiştirilmez; planlama durdurulup kullanıcıya söylenir.
+const IG_BOYUT = 8 * 1048576;
+const ORAN_PAYI = 0.01;
+const oranUygunMu = (o) => o >= 0.8 * (1 - ORAN_PAYI) && o <= 1.91 * (1 + ORAN_PAYI);
+const oranAyniMi = (a, b) => Math.abs(a - b) / b <= ORAN_PAYI;
 async function gorselAc(kaynak) {
   const adres = typeof kaynak === "string" ? kaynak : URL.createObjectURL(kaynak);
   try {
@@ -114,14 +112,6 @@ async function videoBilgisi(kaynak) {
 async function genisRenkMi(dosya) {
   try { const t = new TextDecoder("latin1").decode(await dosya.slice(0, 262144).arrayBuffer()); return /Display P3|Adobe RGB|ProPhoto|DCI-P3|Rec\.? ?2020/i.test(t); } catch (e) { return false; }
 }
-// Kenar şeridinin ortalama rengi (boşluk bu renkle doldurulur, görselin devamı gibi durur)
-function kenarRengi(img) {
-  const k = document.createElement("canvas"); k.width = 32; k.height = 32;
-  const c = k.getContext("2d"); c.drawImage(img, 0, 0, 32, 32);
-  const d = c.getImageData(0, 0, 32, 32).data; let r = 0, g = 0, b = 0, n = 0;
-  for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) { if (x > 1 && x < 30 && y > 1 && y < 30) continue; const i = (y * 32 + x) * 4; r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
-  return `rgb(${Math.round(r / n)},${Math.round(g / n)},${Math.round(b / n)})`;
-}
 // Büyük görseli yarıya yarıya küçültür (tek adımda küçültmek ayrıntıyı bulanıklaştırır)
 function kaliteliKucult(img, en, boy) {
   let kaynak = img, ke = img.naturalWidth || img.width, kb = img.naturalHeight || img.height;
@@ -132,30 +122,24 @@ function kaliteliKucult(img, en, boy) {
   }
   return kaynak;
 }
-// dosya: File; tur: post | carousel | story; hedefOran: kaydırmalıda ilk görselin oranı (en/boy)
-async function gorselHazirla(dosya, tur, hedefOran = null) {
-  const img = await gorselAc(dosya);
-  const en0 = img.naturalWidth, boy0 = img.naturalHeight, oran0 = en0 / boy0;
-  const oran = hedefOran || oranSinirla(oran0, tur);
-  const oranFarkli = Math.abs(oran - oran0) / oran > 0.01;
+// Yalnız dosya biçimi değişir; ölçü ve kadraj aynı kalır. Uygun JPEG'e hiç dokunulmaz.
+async function gorselHazirla(dosya) {
   const jpeg = /jpe?g/i.test(dosya.type);
-  // Zaten uygunsa hiç dokunulmaz (yeniden sıkıştırma da kalite kaybıdır)
-  if (jpeg && !oranFarkli && en0 <= IG_GENISLIK && dosya.size < 8 * 1048576 && !(await genisRenkMi(dosya))) return { dosya, degisti: false };
-  // Oran az farklıysa (ör. 3:4 → 4:5) kenar şeridi eklemek yerine ortadan hafifçe kırpılır; çok farklıysa
-  // (ör. 9:16 görsel gönderide) kırpmak içeriği keseceği için kenarlara görselin renginde boşluk eklenir
-  const kirp = oranFarkli && kirpmaPayi(oran0, oran) <= KIRPMA_SINIRI;
-  const hedefEn = kirp ? Math.min(IG_GENISLIK, Math.round(Math.min(en0, boy0 * oran))) : Math.min(IG_GENISLIK, Math.max(en0, Math.round(boy0 * oran)));
-  const hedefBoy = Math.round(hedefEn / oran);
-  const olcek = kirp ? Math.max(hedefEn / en0, hedefBoy / boy0) : Math.min(hedefEn / en0, hedefBoy / boy0);
-  const ce = Math.round(en0 * olcek), cb = Math.round(boy0 * olcek);
-  const tuval = document.createElement("canvas"); tuval.width = hedefEn; tuval.height = hedefBoy;
-  const c = tuval.getContext("2d");
-  c.fillStyle = oranFarkli && !kirp ? kenarRengi(img) : "#fff"; c.fillRect(0, 0, hedefEn, hedefBoy);
-  c.imageSmoothingEnabled = true; c.imageSmoothingQuality = "high";
-  c.drawImage(kaliteliKucult(img, ce, cb), Math.round((hedefEn - ce) / 2), Math.round((hedefBoy - cb) / 2), ce, cb);
-  const blob = await new Promise((tamam, hata) => tuval.toBlob(b => b ? tamam(b) : hata(new Error("Görsel hazırlanamadı.")), "image/jpeg", 0.95));
-  const ad = dosya.name.replace(/\.[^.]+$/, "") + ".jpg";
-  return { dosya: new File([blob], ad, { type: "image/jpeg" }), degisti: true, bosluk: oranFarkli && !kirp, kirpildi: kirp };
+  if (jpeg && dosya.size <= IG_BOYUT && !(await genisRenkMi(dosya))) return dosya;
+  const img = await gorselAc(dosya);
+  const en0 = img.naturalWidth, boy0 = img.naturalHeight;
+  const cevir = (en, boy, kalite) => new Promise((tamam, hata) => {
+    const t = document.createElement("canvas"); t.width = en; t.height = boy;
+    const c = t.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, en, boy);
+    c.imageSmoothingEnabled = true; c.imageSmoothingQuality = "high";
+    c.drawImage(kaliteliKucult(img, en, boy), 0, 0, en, boy);
+    t.toBlob(b => b ? tamam(b) : hata(new Error("Görsel JPEG'e çevrilemedi.")), "image/jpeg", kalite);
+  });
+  let blob = await cevir(en0, boy0, 0.95);
+  // 8 MB'ı aşarsa Instagram reddeder: bütünü orantılı küçültülür (Instagram zaten en çok 1440 px genişlik gösterir)
+  if (blob.size > IG_BOYUT) { const k = Math.min(1, 1440 / en0); blob = await cevir(Math.round(en0 * k), Math.round(boy0 * k), 0.92); }
+  if (blob.size > IG_BOYUT) throw new Error("Görsel 8 MB'ın altına inmedi.");
+  return new File([blob], dosya.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
 }
 const mbYaz = (b) => (b / 1048576).toFixed(b >= 10485760 ? 0 : 1) + " MB";
 
@@ -393,7 +377,7 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
   }, [olcuAnahtar]);
   const olcuOf = (d) => olcu.get(d.yol || (d.dosya && d.dosya.name + d.dosya.size));
   const ilkOlcu = tumDosyalar[0] ? olcuOf(tumDosyalar[0]) : null;
-  const kaydirmaOrani = form.icerik_turu === "carousel" && ilkOlcu ? oranSinirla(ilkOlcu.en / ilkOlcu.boy, "carousel") : null;
+  const kaydirmaOrani = form.icerik_turu === "carousel" && ilkOlcu ? ilkOlcu.en / ilkOlcu.boy : null;
   const uyarilar = [];
   tumDosyalar.forEach((d, i) => {
     const o = olcuOf(d); if (!o) return;
@@ -406,21 +390,14 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
       if (form.icerik_turu === "carousel" && kaydirmaOrani && Math.abs(o.en / o.boy - kaydirmaOrani) / kaydirmaOrani > 0.02) uyarilar.push(`${no} (video) ilk dosyayla aynı oranda değil; Instagram videoyu ilk dosyanın oranına göre kırpar. Videoyu ${kaydirmaOrani > 0.99 && kaydirmaOrani < 1.01 ? "kare" : "aynı oranda"} dışa aktarın.`);
     }
   });
-  // Görsel oranı Instagram'ın kabul ettiği aralıkta değilse ne olacağını önceden söyle
-  if (form.icerik_turu === "post" || form.icerik_turu === "carousel") tumDosyalar.forEach((d, i) => {
-    const o = olcuOf(d); if (!d.dosya || d.tur !== "resim" || !o) return;
-    const o0 = o.en / o.boy, hedef = i > 0 && form.icerik_turu === "carousel" && kaydirmaOrani ? kaydirmaOrani : oranSinirla(o0, form.icerik_turu);
-    if (Math.abs(hedef - o0) / hedef <= 0.01) return;
-    const no = tumDosyalar.length > 1 ? `${i + 1}. görsel` : "Görsel";
-    const pay = kirpmaPayi(o0, hedef), yuzde = Math.max(1, Math.round(pay * 100 / 2));
-    const yon = o0 < hedef ? "üstünden ve altından" : "sağından ve solundan";
-    if (i > 0 && form.icerik_turu === "carousel") return; // kaydırmalıda sonrakiler ilk görsele uyar (aşağıdaki not)
-    uyarilar.push(pay <= KIRPMA_SINIRI
-      ? `${no} ${o.en}×${o.boy}. Instagram, panelden paylaşımda 4:5'ten uzun görsel kabul etmiyor; görselin ${yon} %${yuzde}'er kırpılacak. Kenara yakın yazı varsa görseli 1080×1350 (4:5) hazırlayın.`
-      : `${no} ${o.en}×${o.boy}, Instagram'ın kabul ettiği orandan çok farklı; kesilmesin diye ${o0 < hedef ? "sağına ve soluna" : "üstüne ve altına"} görselin renginde boşluk eklenecek. En iyisi görseli 1080×1350 (4:5) ya da 1080×1080 hazırlamak.`);
+  // Görsellere dokunulmaz; Instagram'ın olduğu gibi göstermeyeceği bir durum varsa önceden söylenir
+  tumDosyalar.forEach((d, i) => {
+    const o = olcuOf(d); if (d.tur !== "resim" || !o) return;
+    const o0 = o.en / o.boy, no = tumDosyalar.length > 1 ? `${i + 1}. görsel` : "Görsel";
+    if (form.icerik_turu === "story") { if (!oranAyniMi(o0, 9 / 16)) uyarilar.push(`${no} ${o.en}×${o.boy}, dikey 9:16 değil; Instagram hikâyede boşluk bırakabilir ya da kırpabilir. Tam ekran için 1080×1920 hazırlayın.`); return; }
+    if (!oranUygunMu(o0)) uyarilar.push(`${no} ${o.en}×${o.boy}. Instagram, panelden paylaşımda ${o0 < 0.8 ? "4:5'ten uzun" : "1.91:1'den geniş"} görseli kabul etmiyor; bu haliyle planlanamaz. Tasarımı ${o0 < 0.8 ? "1080×1350" : "1080×566"} olarak dışa aktarın ya da Instagram uygulamasından elle paylaşın.`);
+    else if (i > 0 && kaydirmaOrani && !oranAyniMi(o0, kaydirmaOrani)) uyarilar.push(`${no} ${o.en}×${o.boy}, ilk dosyayla aynı oranda değil; Instagram bunu ilk dosyaya göre kendisi kırpar. Kırpılmaması için hepsini aynı ölçüde hazırlayın.`);
   });
-  const boslukEklenecek = form.icerik_turu === "carousel" && kaydirmaOrani ? tumDosyalar.filter((d, i) => i > 0 && d.dosya && d.tur === "resim" && olcuOf(d) && Math.abs(olcuOf(d).en / olcuOf(d).boy - kaydirmaOrani) / kaydirmaOrani > 0.01 && kirpmaPayi(olcuOf(d).en / olcuOf(d).boy, kaydirmaOrani) > KIRPMA_SINIRI).length : 0;
-  const kirpilacak = form.icerik_turu === "carousel" && kaydirmaOrani ? tumDosyalar.filter((d, i) => i > 0 && d.dosya && d.tur === "resim" && olcuOf(d) && Math.abs(olcuOf(d).en / olcuOf(d).boy - kaydirmaOrani) / kaydirmaOrani > 0.01 && kirpmaPayi(olcuOf(d).en / olcuOf(d).boy, kaydirmaOrani) <= KIRPMA_SINIRI).length : 0;
   useEffect(() => {
     setVideoSure(0);
     if (!ilkVideo) { setVideoAdres(""); return; }
@@ -464,18 +441,32 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
     if (!igBag[form.client_id]?.ig_user_id && !(await swalConfirm(`${client?.name} için Instagram hesabı henüz bağlı değil. Yine de planlansın mı? (Paylaşım saatine kadar "Instagram hesapları" sekmesinden bağlayın.)`))) return;
     if (h && h.kalan <= 0 && !(await swalConfirm(`${client?.name} müşterisinin ${AYLAR[tarih.getMonth()]} ayı ${turAdi(form.icerik_turu)} hakkı dolu (hak ${h.hak}, paylaşılan ${h.paylasilan}, planlanan ${h.planlanan}). Yine de planlansın mı?`))) return;
 
+    // Instagram'ın olduğu gibi paylaşamayacağı görsel sessizce değiştirilmez: ya durdurulur ya sorulur
+    if (form.icerik_turu === "post" || form.icerik_turu === "carousel") {
+      const oranlar = [];
+      for (const d of tumDosyalar) {
+        let o = olcuOf(d);
+        if (!o && d.dosya && d.tur === "resim") { try { const g = await gorselAc(d.dosya); o = { en: g.naturalWidth, boy: g.naturalHeight }; } catch (e) { return swalAlert(`${d.ad} açılamadı. Görseli JPEG ya da PNG olarak yükleyin.`); } }
+        oranlar.push(o ? o.en / o.boy : null);
+      }
+      const resimNo = (kosul) => tumDosyalar.map((d, i) => d.tur === "resim" && oranlar[i] && kosul(oranlar[i], i) ? i + 1 : 0).filter(Boolean);
+      const olmaz = resimNo(o => !oranUygunMu(o));
+      if (olmaz.length) return swalAlert(`${n > 1 ? `${olmaz.join(", ")}. görselin` : "Görselin"} oranını Instagram panelden paylaşımda kabul etmiyor. Tasarımınız değiştirilmesin diye planlanmadı. Dikey tasarımı 1080×1350 (4:5) olarak dışa aktarıp yeniden yükleyin.`);
+      const farkli = oranlar[0] ? resimNo((o, i) => i > 0 && !oranAyniMi(o, oranlar[0])) : [];
+      if (farkli.length && !(await swalConfirm(`${farkli.join(", ")}. görsel ilk dosyayla aynı oranda değil; Instagram bunları ilk dosyaya göre kendisi kırpar. Yine de planlansın mı?`))) return;
+    }
+
     setKaydediyor(true);
     try {
       const yuklenen = [];
-      // Görseller Instagram'a uygun hazırlanır (1080 px, sRGB, kırpılmasın diye gerekirse kenar boşluğu)
+      // Görseller olduğu gibi yüklenir; yalnız gerekirse biçimi JPEG'e çevrilir
       const hazir = [];
       for (let i = 0; i < form.yeniDosyalar.length; i++) {
         const f0 = form.yeniDosyalar[i];
         if (!f0.type.startsWith("image/")) { hazir.push(f0); continue; }
         setYukleme({ sira: i + 1, toplam: form.yeniDosyalar.length, ad: `${f0.name} hazırlanıyor`, yuzde: 0, yuklenen: 0, boyut: f0.size, genelYuzde: 0 });
-        const ilkMi = (form.dosyalar || []).length === 0 && i === 0;
-        try { hazir.push((await gorselHazirla(f0, form.icerik_turu, form.icerik_turu === "carousel" && !ilkMi ? kaydirmaOrani : null)).dosya); }
-        catch (e) { hazir.push(f0); }
+        try { hazir.push(await gorselHazirla(f0)); }
+        catch (e) { throw new Error(`${f0.name} hazırlanamadı: ${e.message}`); }
       }
       const toplamBoyut = hazir.reduce((t, f) => t + f.size, 0);
       let bitenBoyut = 0;
@@ -541,13 +532,13 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
       {tumDosyalar.length > 0 && <div style={{ marginTop: 10, display: "grid", gridTemplateColumns: tumDosyalar.length > 1 ? "repeat(auto-fill, minmax(104px, 1fr))" : "minmax(0, 190px)", gap: 8 }}>{tumDosyalar.map((d, i) => { const u = d.dosya ? yerelAdres(d.dosya) : onizleme[d.yol]; return <div key={d.yol || i} style={{ position: "relative", borderRadius: 10, overflow: "hidden", background: "#000", border: `1px solid ${T.border}`, aspectRatio: onizlemeOrani }}>
         {u ? (d.tur === "video"
           ? <video src={u + (d.dosya ? "" : "#t=0.1")} muted playsInline controls={tumDosyalar.length === 1} preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-          : <img src={u} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />)
+          : <img src={u} alt="" style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />)
           : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: "#bbb", padding: 6, textAlign: "center" }}>{d.eski && onizleme[d.yol] === "" ? "Önizleme açılamadı" : "Yükleniyor…"}</div>}
         {tumDosyalar.length > 1 && <span style={{ position: "absolute", top: 5, left: 5, fontSize: 11, fontWeight: 800, color: "#fff", background: "rgba(0,0,0,.6)", borderRadius: 7, padding: "2px 7px" }}>{i + 1}</span>}
         {d.tur === "video" && tumDosyalar.length > 1 && <span style={{ position: "absolute", bottom: 5, left: 5, fontSize: 10.5, color: "#fff", background: "rgba(0,0,0,.6)", borderRadius: 7, padding: "2px 6px" }}>video</span>}
         <button type="button" onClick={() => cikar(i)} title={d.ad} style={{ position: "absolute", top: 5, right: 5, border: "none", borderRadius: 8, background: "rgba(0,0,0,.65)", color: "#fff", width: 24, height: 24, cursor: "pointer", fontSize: 12 }}>✕</button>
       </div>; })}</div>}
-      {tumDosyalar.some(d => d.dosya && d.tur === "resim") && <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 6 }}>Görseller kaydederken Instagram'ın en iyi gösterdiği ölçüye (1080 px, sRGB renk, yüksek kalite) hazırlanır; böylece Instagram ikinci kez bozarak küçültmez.{kirpilacak ? ` ${kirpilacak} görselin oranı ilk görselden biraz farklı: ilk görsele uysun diye kenarlarından çok az kırpılacak.` : ""}{boslukEklenecek ? ` ${boslukEklenecek} görselin oranı ilk görselden çok farklı: kesilmesin diye kenarlarına görselin kendi renginde boşluk eklenecek.` : ""}</div>}
+      {tumDosyalar.some(d => d.dosya && d.tur === "resim") && <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 6 }}>Görseller tasarladığınız gibi paylaşılır: panel kırpmaz, boşluk eklemez. PNG dosyalar yalnızca Instagram'ın istediği JPEG biçimine çevrilir.</div>}
       {uyarilar.length > 0 && <div style={{ fontSize: 11.5, marginTop: 8, padding: "8px 11px", borderRadius: 9, background: T.amberDim || "rgba(245,166,35,.12)", color: T.textPrimary, lineHeight: 1.55 }}>
         <b>Paylaşmadan önce bilin</b>{uyarilar.map((u, i) => <div key={i}>• {u}</div>)}
         {tumDosyalar.some(d => d.tur === "video") && <div style={{ color: T.textMuted, marginTop: 4 }}>En iyi sonuç için video ayarı: 1080×1920 (Reels/hikâye) ya da 1080×1350 (kaydırmalı), H.264, 30 fps, 10–16 Mbps, ses AAC 48 kHz.</div>}
