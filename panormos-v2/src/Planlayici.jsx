@@ -98,33 +98,21 @@ async function videoBilgisi(kaynak) {
 async function genisRenkMi(dosya) {
   try { const t = new TextDecoder("latin1").decode(await dosya.slice(0, 262144).arrayBuffer()); return /Display P3|Adobe RGB|ProPhoto|DCI-P3|Rec\.? ?2020/i.test(t); } catch (e) { return false; }
 }
-// Büyük görseli yarıya yarıya küçültür (tek adımda küçültmek ayrıntıyı bulanıklaştırır)
-function kaliteliKucult(img, en, boy) {
-  let kaynak = img, ke = img.naturalWidth || img.width, kb = img.naturalHeight || img.height;
-  while (ke / 2 >= en && kb / 2 >= boy) {
-    const t = document.createElement("canvas"); t.width = Math.round(ke / 2); t.height = Math.round(kb / 2);
-    const c = t.getContext("2d"); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = "high"; c.drawImage(kaynak, 0, 0, t.width, t.height);
-    kaynak = t; ke = t.width; kb = t.height;
-  }
-  return kaynak;
-}
 // Yalnız dosya biçimi değişir; ölçü ve kadraj aynı kalır. Uygun JPEG'e hiç dokunulmaz.
 async function gorselHazirla(dosya) {
   const jpeg = /jpe?g/i.test(dosya.type);
   if (jpeg && dosya.size <= IG_BOYUT && !(await genisRenkMi(dosya))) return dosya;
   const img = await gorselAc(dosya);
   const en0 = img.naturalWidth, boy0 = img.naturalHeight;
-  const cevir = (en, boy, kalite) => new Promise((tamam, hata) => {
-    const t = document.createElement("canvas"); t.width = en; t.height = boy;
-    const c = t.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, en, boy);
-    c.imageSmoothingEnabled = true; c.imageSmoothingQuality = "high";
-    c.drawImage(kaliteliKucult(img, en, boy), 0, 0, en, boy);
-    t.toBlob(b => b ? tamam(b) : hata(new Error("Görsel JPEG'e çevrilemedi.")), "image/jpeg", kalite);
-  });
-  let blob = await cevir(en0, boy0, 0.95);
-  // 8 MB'ı aşarsa Instagram reddeder: bütünü orantılı küçültülür (Instagram zaten en çok 1440 px genişlik gösterir)
-  if (blob.size > IG_BOYUT) { const k = Math.min(1, 1440 / en0); blob = await cevir(Math.round(en0 * k), Math.round(boy0 * k), 0.92); }
-  if (blob.size > IG_BOYUT) throw new Error("Görsel 8 MB'ın altına inmedi.");
+  // Çözünürlük hiçbir durumda düşürülmez; Instagram'ın 8 MB sınırı aşılırsa yalnız JPEG sıkıştırması kademeli artırılır
+  const t = document.createElement("canvas"); t.width = en0; t.height = boy0;
+  const c = t.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, en0, boy0); c.drawImage(img, 0, 0, en0, boy0);
+  let blob = null;
+  for (const kalite of [0.97, 0.94, 0.9, 0.85, 0.8]) {
+    blob = await new Promise((tamam, hata) => t.toBlob(b => b ? tamam(b) : hata(new Error("JPEG'e çevrilemedi.")), "image/jpeg", kalite));
+    if (blob.size <= IG_BOYUT) break;
+  }
+  if (blob.size > IG_BOYUT) throw new Error(`Instagram en çok 8 MB görsel kabul ediyor; bu görsel ${en0}×${boy0} ölçüsünde sığmadı. Çözünürlüğü düşürülmedi, plan kaydedilmedi.`);
   return new File([blob], dosya.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
 }
 const mbYaz = (b) => (b / 1048576).toFixed(b >= 10485760 ? 0 : 1) + " MB";
@@ -370,8 +358,10 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
     const no = tumDosyalar.length > 1 ? `${i + 1}. dosya` : "Dosya";
     if (d.tur === "video") {
       const mbps = o.sure && o.boyut ? (o.boyut * 8 / o.sure / 1e6) : 0;
-      if (Math.max(o.en, o.boy) > 1920) uyarilar.push(`${no} ${o.en}×${o.boy} (4K). Instagram bunu 1080p'ye kendisi indirirken görüntü belirgin şekilde bozulur; videoyu 1080×1920 olarak dışa aktarın.`);
-      if (mbps > 25) uyarilar.push(`${no} çok yüksek bit hızında (${mbps.toFixed(0)} Mbps). Instagram 25 Mbps üstünü sert sıkıştırır; 10–16 Mbps ile dışa aktarın.`);
+      const sinirMb = form.icerik_turu === "story" ? 100 : 300;
+      if (o.en > 1920) uyarilar.push(`${no} ${o.en}×${o.boy}. Panel videoyu olduğu gibi gönderir, ama Instagram'ın panelden paylaşım sınırı 1920 piksel genişlik; reddedebilir.`);
+      if (o.boyut > sinirMb * 1048576) uyarilar.push(`${no} ${mbYaz(o.boyut)}. Instagram'ın ${form.icerik_turu === "story" ? "hikâye" : "Reels"} videosu sınırı ${sinirMb} MB; reddedebilir.`);
+      if (mbps > 25) uyarilar.push(`${no} ${mbps.toFixed(0)} Mbps. Instagram'ın sınırı 25 Mbps; reddedebilir ya da kendisi sıkıştırabilir.`);
       if ((form.icerik_turu === "reels" || form.icerik_turu === "story") && Math.abs(o.en / o.boy - 9 / 16) > 0.02) uyarilar.push(`${no} dikey 9:16 değil (${o.en}×${o.boy}); Instagram kenarlarını kırpar ya da siyah bant ekler.`);
       if (form.icerik_turu === "carousel" && kaydirmaOrani && Math.abs(o.en / o.boy - kaydirmaOrani) / kaydirmaOrani > 0.02) uyarilar.push(`${no} (video) ilk dosyayla aynı oranda değil; Instagram videoyu ilk dosyanın oranına göre kırpar. Videoyu ${kaydirmaOrani > 0.99 && kaydirmaOrani < 1.01 ? "kare" : "aynı oranda"} dışa aktarın.`);
     }
