@@ -5,6 +5,7 @@ import Kartvizit from "./Kartvizit.jsx";
 import KartvizitPage from "./KartvizitPanel.jsx";
 import PlanlayiciPage, { InstagramIstatistik, GorselStudyosu } from "./Planlayici.jsx";
 import ReklamlarPage from "./Reklamlar.jsx";
+import NotlarPage, { useNotlar, BanaNotlar } from "./Notlar.jsx";
 import { QrMusteriGiris, QrMusteriPanelSayfa, QrMusteriKayit } from "./QrMusteri.jsx";
 import EmlakSms from "./EmlakSms.jsx";
 import { FinansOzet, FinansDurum, GiderFaturalari, Tekrarlananlar, KasaTransfer, kasaDefteriYaz, FinansRaporlar, FinansTanimlar, KasaHareketListesi, tekrarlananlariOlustur, OtomatikBorclandirma, borclandirmalariOlustur } from "./Finans.jsx";
@@ -5996,7 +5997,7 @@ async function raporPanelOzeti({ clients, staff, tasks, perms, totalRevenue, pai
   const ucretler = (finans && perms.finance) ? [...clients].filter(c => c.monthlyFee > 0).sort((a, b) => b.monthlyFee - a.monthlyFee).slice(0, 10) : [];
   const gorevDilim = [{ ad: "Tamamlandı", deger: doneTasks, renk: "#22B07D" }, { ad: "Yapılacak", deger: tasks.filter(t => t.col === "todo").length, renk: "#F25124" }, { ad: "Planlayıcıya yüklendi", deger: tasks.filter(t => t.col === "planlayici").length, renk: "#7B3FF2" }];
   const platformlar = Object.entries(clients.reduce((m, c) => { (c.platforms || []).forEach(p => { const ad = platformConfig[p]?.label || p; m[ad] = (m[ad] || 0) + 1; }); return m; }, {})).sort((a, b) => b[1] - a[1]);
-  const bugunSatir = [...todayPublish.map(c => ["Paylaşım", c.name, (c.publishTimes || []).join(", ") || "—"]), ...todayShoot.map(c => ["Çekim", c.name, "—"])];
+  const bugunSatir = [...todayPublish.map(c => ["Paylaşım", c.name, (c.publishTimes || []).join(", ") || "—"]), ...todayShoot.map(c => ["Çekim", c.name, c._shootTitle || "—"])];
   const bolumler = [
     raporKapak({ ustYazi: "Ajans durum raporu", baslik: "Panormos Medya · Genel Özet", altBaslik: simdi.toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }), rozetler: [`${clients.length} aktif müşteri`, `${staff.length} çalışan`, `${tasks.length} görev`, `%${taskProgress} tamamlanma`] }),
     raporKPI(kpi, 4),
@@ -6015,7 +6016,19 @@ async function raporPanelOzeti({ clients, staff, tasks, perms, totalRevenue, pai
   if (asPdf) downloadPdfFromHTML(html, `Panormos-Genel-Ozet-${todayStr()}.pdf`); else openPrintWindow(html);
 }
 
-function DashboardPage({clients, staff, tasks, setPage, perms, allClients, allStaff, refreshData, currentStaff}) {
+// Bugünün bütün çekimleri: Çekimler sayfasında bugüne planlananların her biri (aynı müşteride iki çekim = 2) ve
+// haftalık çekim günü bugün olup ayrıca planlanmamış müşteriler. Aynı çekim iki kez sayılmaz.
+function bugunkuCekimler(clients, gun = new Date()) {
+  const bugun = `${gun.getFullYear()}-${String(gun.getMonth() + 1).padStart(2, "0")}-${String(gun.getDate()).padStart(2, "0")}`;
+  const wd = (gun.getDay() + 6) % 7;
+  return clients.flatMap(c => {
+    const planli = (c.extraShoots || []).filter(s => s.date === bugun);
+    if (planli.length) return planli.map((s, i) => ({ ...c, _anahtar: `${c.id}-${s.shootId || s.taskId || i}`, _shootTitle: s.title }));
+    return (c.shootDays || []).some(d => weekdayIndexOf(d) === wd) ? [{ ...c, _anahtar: c.id, _shootTitle: "" }] : [];
+  });
+}
+
+function DashboardPage({clients, staff, tasks, setPage, perms, allClients, allStaff, refreshData, currentStaff, notBilgi}) {
   const totalRevenue = clients.reduce((s,c)=>s+c.invoices.reduce((ss,i)=>ss+i.total,0),0);
   const paidRevenue = clients.reduce((s,c)=>s+c.invoices.filter(i=>i.status==="paid").reduce((ss,i)=>ss+i.total,0),0);
   const pendingRevenue = totalRevenue - paidRevenue;
@@ -6034,9 +6047,8 @@ function DashboardPage({clients, staff, tasks, setPage, perms, allClients, allSt
     return TR_WD[map[dn.trim().toLocaleLowerCase("tr-TR")] || dn.trim()];
   };
   const todayPublish = clients.filter(c => c.publishDays.some(d => wdIndex(d) === wd));
-  const todayShoot = clients.filter(c => c.shootDays.some(d => wdIndex(d) === wd));
   const todayStr = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}-${String(today.getDate()).padStart(2,"0")}`;
-  const todayExtraShoot = clients.filter(c => (c.extraShoots||[]).some(s => s.date === todayStr)).map(c => ({ ...c, _shootTitle: (c.extraShoots||[]).find(s=>s.date===todayStr)?.title }));
+  const todayShoot = bugunkuCekimler(clients, today);
   const todayName = ["Pazartesi","Salı","Çarşamba","Perşembe","Cuma","Cumartesi","Pazar"][wd];
   const [todayModal, setTodayModal] = useState(null); // "publish" | "shoot" | null
   // Fatura kesilecek müşteriler (yalnızca yönetici): anlaşma gününe 5 gün kala başlar
@@ -6087,7 +6099,7 @@ function DashboardPage({clients, staff, tasks, setPage, perms, allClients, allSt
       const pendingApproval = tasks.filter(t=>t.col==="approval");
       const items = [
         {icon:"📅",label:"Bugün Paylaşım",val:todayPublish.length,color:T.amberText,page:"clients"},
-        {icon:"📷",label:"Bugün Çekim",val:todayShoot.length+todayExtraShoot.length,color:T.pinkText,page:"calendar"},
+        {icon:"📷",label:"Bugün Çekim",val:todayShoot.length,color:T.pinkText,page:"calendar"},
         {icon:"⏰",label:"Bugün Teslim",val:dueToday.length,color:T.indigoText,page:"tasks"},
         {icon:"🔴",label:"Geciken Görev",val:overdue.length,color:T.redText,page:"tasks"},
         {icon:"🔄",label:"Revizede",val:inRevision.length,color:T.redText,page:"tasks"},
@@ -6096,7 +6108,7 @@ function DashboardPage({clients, staff, tasks, setPage, perms, allClients, allSt
       const greeting = (()=>{ const h=today.getHours(); if(h<12) return "Günaydın ☀️"; if(h<18) return "İyi çalışmalar 👋"; return "İyi akşamlar 🌙"; })();
       return (
         <div style={{background:T.bgCard,border:`1.5px solid ${T.cardBorder}`,borderRadius:20,padding:"18px 18px",marginBottom:18,boxShadow:T.shadow}}>
-          <div style={{fontSize:13.5,fontWeight:800,color:T.textPrimary,marginBottom:12}}>{greeting} — İşte bugünün özeti:</div>
+          <div style={{fontSize:13.5,fontWeight:800,color:T.textPrimary,marginBottom:12}}>{greeting} — İşte bugünün özeti:{todayShoot.length>0&&<span style={{color:T.pinkText}}> 📷 Bugün çekim günü, {todayShoot.length} çekim var.</span>}</div>
           <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(120px,1fr))",gap:10}}>
             {items.map((it,i)=>(
               <div key={i} className="pm-ozet" onClick={()=>setPage(it.page)} style={{background:it.val>0?`${PM_RENKLER[i%PM_RENKLER.length]}1F`:T.bgInput,border:`1.5px solid ${it.val>0?PM_RENKLER[i%PM_RENKLER.length]:T.border}`,borderRadius:14,padding:"12px 14px",cursor:"pointer",transition:"transform .15s",display:"flex",flexDirection:"column",gap:3}}
@@ -6109,6 +6121,8 @@ function DashboardPage({clients, staff, tasks, setPage, perms, allClients, allSt
         </div>
       );
     })()}
+
+    <BanaNotlar notBilgi={notBilgi} clients={clients} staff={staff} currentStaff={currentStaff} perms={perms} setPage={setPage} />
 
     {/* Hava Durumu */}
     <div style={{marginBottom:16}}><WeatherWidget mini /></div>
@@ -6161,7 +6175,7 @@ function DashboardPage({clients, staff, tasks, setPage, perms, allClients, allSt
           ) : (
             <div style={{display:"flex",flexDirection:"column",gap:6}}>
               {todayShoot.slice(0,6).map(c=>(
-                <div key={c.id} style={{fontSize:12,color:T.textPrimary,padding:"6px 10px",background:"rgba(236,72,153,0.12)",borderRadius:6,borderLeft:`2px solid ${c.accentColor}`}}>📷 {c.name}</div>
+                <div key={c._anahtar} style={{fontSize:12,color:T.textPrimary,padding:"6px 10px",background:"rgba(236,72,153,0.12)",borderRadius:6,borderLeft:`2px solid ${c.accentColor}`}}>📷 {c.name}{c._shootTitle?` · ${c._shootTitle}`:""}</div>
               ))}
               {todayShoot.length>6 && (
                 <button onClick={()=>setTodayModal("shoot")} style={{marginTop:2,padding:"7px",borderRadius:6,border:`1px dashed ${T.borderLight}`,background:"transparent",color:T.textSecondary,fontSize:11,fontWeight:600,cursor:"pointer"}}>+ {todayShoot.length-6} tane daha (detay)</button>
@@ -6170,20 +6184,6 @@ function DashboardPage({clients, staff, tasks, setPage, perms, allClients, allSt
           )}
         </div>
       </div>
-      {/* Bugünkü ek çekimler (belirli tarihli) */}
-      {todayExtraShoot.length > 0 && (
-        <div style={{marginTop:16,paddingTop:16,borderTop:`1px solid ${T.border}`}}>
-          <div style={{fontSize:11,color:T.purpleText,fontWeight:600,marginBottom:8}}>📸 EK ÇEKİM ({todayExtraShoot.length})</div>
-          <div style={{display:"flex",flexDirection:"column",gap:6}}>
-            {todayExtraShoot.map(c=>(
-              <div key={c.id} onClick={()=>setPage("clients")} style={{fontSize:12,color:T.textPrimary,padding:"8px 10px",background:"rgba(168,85,247,0.14)",borderRadius:6,borderLeft:`2px solid #A855F7`,cursor:"pointer",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-                <span>📸 <strong>{c.name}</strong>{c._shootTitle?` — ${c._shootTitle}`:""}</span>
-                <span style={{fontSize:10,color:T.purpleText,fontWeight:600}}>Ek Çekim</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
 
     {/* Bugün detay modalı */}
@@ -6194,8 +6194,8 @@ function DashboardPage({clients, staff, tasks, setPage, perms, allClients, allSt
         <Modal title={`${isPublish?"📅 Paylaşım":"📷 Çekim"} — Bugün (${list.length})`} onClose={()=>setTodayModal(null)} width={480}>
           <div style={{display:"flex",flexDirection:"column",gap:6,maxHeight:480,overflowY:"auto"}}>
             {list.map(c=>(
-              <div key={c.id} onClick={()=>{setPage("clients");setTodayModal(null);}} style={{fontSize:13,color:T.textPrimary,padding:"9px 12px",background:isPublish?"rgba(242,81,36,0.12)":"rgba(236,72,153,0.12)",borderRadius:8,borderLeft:`3px solid ${c.accentColor}`,cursor:"pointer",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-                <span>{isPublish?"":"📷 "}{c.name}</span>
+              <div key={c._anahtar||c.id} onClick={()=>{setPage("clients");setTodayModal(null);}} style={{fontSize:13,color:T.textPrimary,padding:"9px 12px",background:isPublish?"rgba(242,81,36,0.12)":"rgba(236,72,153,0.12)",borderRadius:8,borderLeft:`3px solid ${c.accentColor}`,cursor:"pointer",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                <span>{isPublish?"":"📷 "}{c.name}{!isPublish&&c._shootTitle?` · ${c._shootTitle}`:""}</span>
                 {c.publishTimes && c.publishTimes.length>0 && isPublish && <span style={{fontSize:11,color:T.amberText}}>{c.publishTimes.join(", ")}</span>}
               </div>
             ))}
@@ -6904,6 +6904,7 @@ const NAV=[
   {id:"shoots",label:"Çekimler",icon:"📷"},
   {id:"ideas",label:"Fikirler",icon:"💡"},
   {id:"tasks",label:"Görevler",icon:"📋"},
+  {id:"notlar",label:"Notlar",icon:"📝"},
   {id:"planlayici",label:"Paylaşım Planlayıcı",icon:"🗓️"},
   {id:"reklamlar",label:"Reklamlar",icon:"📣"},
   {id:"messages",label:"Mesajlar",icon:"💬"},
@@ -6923,7 +6924,7 @@ const NAV=[
 // Menü bölümleri (sırası ve başlıkları)
 const NAV_GROUPS = [
   { label: "", ids: ["dashboard"] },
-  { label: "İş Takibi", ids: ["clients", "leads", "gorusmeler", "calendar", "shoots", "tasks", "planlayici", "reklamlar", "ideas"] },
+  { label: "İş Takibi", ids: ["clients", "leads", "gorusmeler", "calendar", "shoots", "tasks", "notlar", "planlayici", "reklamlar", "ideas"] },
   { label: "İçerik ve İletişim", ids: ["messages", "mail", "blog"] },
   { label: "Ürünlerimiz", ids: ["qrmenu", "kartvizit", "haber266", "veteriner", "emlakpanelim"] },
   { label: "Finans", ids: ["pricing", "accounting", "yearly"] },
@@ -6942,6 +6943,7 @@ const NAV_ICON_PATHS = {
   shoots: <><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13" r="3.5" /></>,
   ideas: <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z" />,
   tasks: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="m8 12 2.5 2.5L16 9" /></>,
+  notlar: <><path d="M5 3h14a1 1 0 0 1 1 1v11l-6 6H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" /><path d="M14 21v-6h6M8 8h8M8 12h5" /></>,
   planlayici: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4M12 13v4l2.5 1.5" /></>,
   reklamlar: <><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z" /><path d="M15 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12" /></>,
   reports: <path d="M4 20V10M10 20V4M16 20v-7M21 20H3" />,
@@ -12908,7 +12910,7 @@ function YearlyBackupPage({ clients, staff, tasks, perms }) {
   const backupAll = async () => {
     setBacking(true);
     try {
-      const tables = ['clients', 'staff', 'tasks', 'leads', 'ideas', 'posts', 'media', 'shoots', 'publishes', 'social_reports', 'inventory', 'pricing_packages', 'pricing_addons', 'pricing_quotes', 'panel_settings', 'blog_yazilari', 'client_payments', 'client_invoices', 'invoices', 'piece_jobs', 'company_incomes', 'company_expenses', 'accounting_entries', 'accounting_documents', 'staff_leave', 'bank_accounts', 'bank_transactions', 'client_finance', 'conversations', 'conversation_members', 'staff_messages', 'messages', 'sent_mails', 'fin_kalemler', 'fin_cariler', 'fin_gider_faturalari', 'fin_odeme_plani', 'fin_tekrarlanan', 'fin_transferler', 'fin_borclandirma'];
+      const tables = ['clients', 'staff', 'tasks', 'leads', 'ideas', 'posts', 'media', 'shoots', 'notlar', 'publishes', 'social_reports', 'inventory', 'pricing_packages', 'pricing_addons', 'pricing_quotes', 'panel_settings', 'blog_yazilari', 'client_payments', 'client_invoices', 'invoices', 'piece_jobs', 'company_incomes', 'company_expenses', 'accounting_entries', 'accounting_documents', 'staff_leave', 'bank_accounts', 'bank_transactions', 'client_finance', 'conversations', 'conversation_members', 'staff_messages', 'messages', 'sent_mails', 'fin_kalemler', 'fin_cariler', 'fin_gider_faturalari', 'fin_odeme_plani', 'fin_tekrarlanan', 'fin_transferler', 'fin_borclandirma'];
       const backup = { exportedAt: new Date().toISOString(), tables: {} };
       for (const t of tables) {
         // Tek istekte en çok 1000 satır gelir; tablonun tamamını sayfa sayfa al
@@ -13117,7 +13119,7 @@ function GlobalSearch({ clients, tasks, setPage, allStaff }) {
   );
 }
 
-function NotificationBell({ clients, tasks, perms, setPage, currentStaff }) {
+function NotificationBell({ clients, tasks, perms, setPage, currentStaff, notlarim = [] }) {
   const [open, setOpen] = useState(false);
   const [entries, setEntries] = useState([]);
   const [payments, setPayments] = useState([]);
@@ -13161,19 +13163,26 @@ function NotificationBell({ clients, tasks, perms, setPage, currentStaff }) {
   const in7Str = new Date(today.getTime() + 7 * 86400000).toISOString().slice(0, 10);
 
   const todayPublish = clients.filter(c => (c.publishDays || []).some(d => weekdayIndexOf(d) === wd));
-  const todayShoot = clients.filter(c => (c.shootDays || []).some(d => weekdayIndexOf(d) === wd));
+  const todayShoot = bugunkuCekimler(clients, today);
 
   // Revize istenen içerikler (aksiyon bekliyor)
   const revisionClients = clients.filter(c => (c.posts || []).some(p => p.approval === "revision"));
 
   const notifs = [];
 
+  // Bana bırakılan notlar: her not ayrı satır (yeni not gelince zil yeniden yanar; zamanı gelince bir kez daha)
+  notlarim.forEach(n => {
+    const geldi = n.zaman && new Date(n.zaman).getTime() <= Date.now();
+    if (!geldi && n.olusturan_id === currentStaff?.id) return; // kendi yazdığım not yalnızca zamanı gelince uyarır
+    notifs.push({ icon: "📝", key: `not|${n.id}|${geldi ? "zamani" : "yeni"}`, title: geldi ? "Notun zamanı geldi" : "Sana not var", sub: [clients.find(c => c.id === n.client_id)?.name, n.metin].filter(Boolean).join(" · "), page: "notlar", sev: geldi ? "high" : "mid" });
+  });
+
   if (revisionClients.length) {
     const totalRev = clients.reduce((s, c) => s + (c.posts || []).filter(p => p.approval === "revision").length, 0);
     notifs.push({ icon: "🔄", title: `${totalRev} içerik revize bekliyor`, sub: revisionClients.map(c => c.name).join(", "), page: "clients", sev: "high" });
   }
   if (todayPublish.length) notifs.push({ icon: "📅", title: `Bugün ${todayPublish.length} paylaşım günü`, sub: todayPublish.map(c => c.name).join(", "), page: "clients", sev: "info" });
-  if (todayShoot.length) notifs.push({ icon: "📷", title: `Bugün ${todayShoot.length} çekim günü`, sub: todayShoot.map(c => c.name).join(", "), page: "clients", sev: "info" });
+  if (todayShoot.length) notifs.push({ icon: "📷", title: `Bugün çekim günü: ${todayShoot.length} çekim`, sub: todayShoot.map(c => c.name).join(", "), page: "clients", sev: "info" });
 
   if (perms.finance) {
     const overdueInv = clients.filter(c => (c.invoices || []).some(i => i.status === "overdue"));
@@ -13230,7 +13239,7 @@ function NotificationBell({ clients, tasks, perms, setPage, currentStaff }) {
   if (soonContracts.length) notifs.push({ icon: "📆", title: `${soonContracts.length} müşterinin sözleşmesi 30 gün içinde bitiyor`, sub: soonContracts.map(c => `${c.name} (${new Date(c.contractEnd).toLocaleDateString("tr-TR")})`).join(", "), page: "clients", sev: "mid" });
 
   // Her bildirime benzersiz anahtar (içerik değişince yeniden uyarır)
-  const keyOf = (n) => `${n.icon}|${n.title}`;
+  const keyOf = (n) => n.key || `${n.icon}|${n.title}`;
   const allKeys = notifs.map(keyOf);
   // Okunmamış = henüz okundu listesinde olmayanlar
   const unreadCount = notifs.filter(n => !readKeys.includes(keyOf(n))).length;
@@ -15204,6 +15213,7 @@ export default function App() {
     return 'dashboard';
   });
   const perms = currentStaff ? getPerms(currentStaff) : null;
+  const notBilgi = useNotlar(currentStaff);
   // Yetkisi olmayan sayfa açılmaz, Ana Sayfa gösterilir
   const page = !perms || canAccessPage(rawPage, perms) ? rawPage : 'dashboard';
   const [clients, setClientsHam] = useState([]);
@@ -15489,6 +15499,9 @@ export default function App() {
                   {item.id==="messages" && unreadMsgs>0 && (
                     <span style={{minWidth:18,height:18,padding:"0 5px",borderRadius:9,background:T.amber,color:"#fff",fontSize:10.5,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center"}}>{unreadMsgs}</span>
                   )}
+                  {item.id==="notlar" && notBilgi.banaAcik.length>0 && (
+                    <span style={{minWidth:18,height:18,padding:"0 5px",borderRadius:9,background:T.amber,color:"#fff",fontSize:10.5,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center"}}>{notBilgi.banaAcik.length}</span>
+                  )}
                   {item.id==="mail" && unreadMails>0 && (
                     <span style={{minWidth:18,height:18,padding:"0 5px",borderRadius:9,background:T.amber,color:"#fff",fontSize:10.5,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center"}}>{unreadMails}</span>
                   )}
@@ -15537,11 +15550,12 @@ export default function App() {
                 : <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>}
             </svg>
           </button>
-          <NotificationBell clients={clients} tasks={tasks} perms={perms} setPage={setPage} currentStaff={currentStaff} />
+          <NotificationBell clients={clients} tasks={tasks} perms={perms} setPage={setPage} currentStaff={currentStaff} notlarim={notBilgi.banaAcik} />
         </div>
       </div>
       <div style={{flex:1,overflow:"auto",padding:isMobile?14:"28px 32px"}}>
-        {page==="dashboard"&&<DashboardPage clients={clients} staff={staff} tasks={tasks} setPage={setPage} perms={perms} allClients={allClients} allStaff={allStaff} refreshData={refreshData} currentStaff={currentStaff}/>}
+        {page==="dashboard"&&<DashboardPage clients={clients} staff={staff} tasks={tasks} setPage={setPage} perms={perms} allClients={allClients} allStaff={allStaff} refreshData={refreshData} currentStaff={currentStaff} notBilgi={notBilgi}/>}
+        {page==="notlar"&&<NotlarPage notBilgi={notBilgi} clients={clients} staff={staff} currentStaff={currentStaff} perms={perms}/>}
         {page==="clients"&&<ClientsPage clients={clients} setClients={setClients} allClients={allClients} perms={perms} currentStaff={currentStaff}/>}
         {page==="leads"&&<LeadsPage refreshData={refreshData} currentStaff={currentStaff}/>}
         {page==="gorusmeler"&&<GorusmelerPage currentStaff={currentStaff}/>}

@@ -5,7 +5,7 @@ const zlib = require("zlib");
 const { createClient } = require("@supabase/supabase-js");
 
 const TABLES = [
-  "clients", "client_finance", "client_secrets", "staff", "tasks", "posts", "media", "publishes", "shoots", "shoot_plans",
+  "clients", "client_finance", "client_secrets", "staff", "tasks", "posts", "media", "publishes", "shoots", "shoot_plans", "notlar",
   "leads", "ideas", "inventory", "social_reports", "social_accounts", "drive_files",
   "pricing_packages", "pricing_addons", "pricing_quotes", "panel_settings", "blog_yazilari",
   "client_payments", "client_invoices", "invoices", "piece_jobs", "company_incomes", "company_expenses",
