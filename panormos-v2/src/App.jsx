@@ -2973,7 +2973,7 @@ function ClientOverview({client, perms}) {
         )}
       </div>
       {compRows.length===0 ? (
-        <div style={{fontSize:12,color:T.textMuted,textAlign:"center",padding:"16px 0"}}>Anlaşma tanımlanmamış ve bu ay paylaşım yok. (Müşteriyi düzenleyip anlaşma girin; görevleri "Paylaşım Yapıldı"ya taşıyınca sayılır)</div>
+        <div style={{fontSize:12,color:T.textMuted,textAlign:"center",padding:"16px 0"}}>Anlaşma tanımlanmamış ve bu ay paylaşım yok. (Müşteriyi düzenleyip anlaşma girin; planlayıcıdan paylaşılınca sayılır)</div>
       ) : (
         <div style={{overflowX:"auto"}}>
           <table style={{width:"100%",borderCollapse:"collapse",minWidth:400}}>
@@ -5979,7 +5979,6 @@ async function raporPanelOzeti({ clients, staff, tasks, perms, totalRevenue, pai
   const kpi = [
     { etiket: "Aktif müşteri", deger: clients.length, renk: "#2D5BFF" },
     { etiket: "Çalışan", deger: staff.length, renk: "#7B3FF2" },
-    { etiket: "Görev tamamlanma", deger: "%" + taskProgress, alt: `${doneTasks} tamamlandı · ${activeTasks} açık`, renk: "#22B07D" },
     { etiket: "Tamamlanan paylaşım", deger: totalPosts, renk: "#FF2E88" },
   ];
   if (finans) kpi.push(
@@ -5995,15 +5994,12 @@ async function raporPanelOzeti({ clients, staff, tasks, perms, totalRevenue, pai
   const tahsil = aylar.map(a => faturalar.filter(f => f.ay === a.k && f.status === "paid").reduce((t, f) => t + (Number(f.total) || 0), 0));
   const kategoriler = Object.entries(clients.reduce((m, c) => { const k = c.category || "Diğer"; m[k] = (m[k] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]).slice(0, 8);
   const ucretler = (finans && perms.finance) ? [...clients].filter(c => c.monthlyFee > 0).sort((a, b) => b.monthlyFee - a.monthlyFee).slice(0, 10) : [];
-  const gorevDilim = [{ ad: "Tamamlandı", deger: doneTasks, renk: "#22B07D" }, { ad: "Yapılacak", deger: tasks.filter(t => t.col === "todo").length, renk: "#F25124" }, { ad: "Planlayıcıya yüklendi", deger: tasks.filter(t => t.col === "planlayici").length, renk: "#7B3FF2" }];
   const platformlar = Object.entries(clients.reduce((m, c) => { (c.platforms || []).forEach(p => { const ad = platformConfig[p]?.label || p; m[ad] = (m[ad] || 0) + 1; }); return m; }, {})).sort((a, b) => b[1] - a[1]);
   const bugunSatir = [...todayPublish.map(c => ["Paylaşım", c.name, (c.publishTimes || []).join(", ") || "—"]), ...todayShoot.map(c => ["Çekim", c.name, c._shootTitle || "—"])];
   const bolumler = [
-    raporKapak({ ustYazi: "Ajans durum raporu", baslik: "Panormos Medya · Genel Özet", altBaslik: simdi.toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }), rozetler: [`${clients.length} aktif müşteri`, `${staff.length} çalışan`, `${tasks.length} görev`, `%${taskProgress} tamamlanma`] }),
+    raporKapak({ ustYazi: "Ajans durum raporu", baslik: "Panormos Medya · Genel Özet", altBaslik: simdi.toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }), rozetler: [`${clients.length} aktif müşteri`, `${staff.length} çalışan`] }),
     raporKPI(kpi, 4),
-    raporBolum("Görevler ve iş akışı", raporIkili(
-      raporKutu("Görev dağılımı", grafikHalka({ dilimler: gorevDilim, merkez: "%" + taskProgress, merkezAlt: "tamamlandı" })),
-      raporKutu("Müşterilerin kullandığı platformlar", platformlar.length ? grafikYatayCubuk({ satirlar: platformlar.map(([ad, n], i) => ({ ad, deger: n, renk: RAPOR_PALET[i % RAPOR_PALET.length] })), birim: " müşteri" }) : "<div class='r-kucuk'>Kayıt yok</div>"))),
+    raporBolum("Platformlar", raporKutu("Müşterilerin kullandığı platformlar", platformlar.length ? grafikYatayCubuk({ satirlar: platformlar.map(([ad, n], i) => ({ ad, deger: n, renk: RAPOR_PALET[i % RAPOR_PALET.length] })), birim: " müşteri" }) : "<div class='r-kucuk'>Kayıt yok</div>")),
     finans ? raporBolum("Finans", raporIkili(
       raporKutu("Son 6 ay: kesilen fatura ve tahsilat (₺)", grafikCubuk({ etiketler: aylar.map(a => a.e), seriler: [{ ad: "Kesilen", degerler: kesilen, renk: "#2D5BFF" }, { ad: "Tahsil edilen", degerler: tahsil, renk: "#22B07D" }], yukseklik: 210, genislik: 400 })),
       raporKutu("Tahsilat durumu", grafikHalka({ dilimler: [{ ad: "Tahsil edilen", deger: paidRevenue, renk: "#22B07D" }, { ad: "Bekleyen", deger: pendingRevenue, renk: "#EF4444" }], merkez: totalRevenue ? "%" + Math.round(paidRevenue / totalRevenue * 100) : "—", merkezAlt: "tahsil edildi" })), "1.4fr 1fr")
@@ -6105,7 +6101,6 @@ function DashboardPage({clients, staff, tasks, setPage, perms, allClients, allSt
   const todayName = ["Pazartesi","Salı","Çarşamba","Perşembe","Cuma","Cumartesi","Pazar"][wd];
   const [, setGun] = useState(() => ymdOf(new Date()));
   useEffect(() => { const t = setInterval(() => setGun(ymdOf(new Date())), 30000); return () => clearInterval(t); }, []);
-  const [todayModal, setTodayModal] = useState(null); // "publish" | "shoot" | null
   // Fatura kesilecek müşteriler (yalnızca yönetici): anlaşma gününe 5 gün kala başlar
   const [billInvoices, setBillInvoices] = useState(null);
   useEffect(() => {
@@ -6175,82 +6170,11 @@ function DashboardPage({clients, staff, tasks, setPage, perms, allClients, allSt
     </div>
     )}
 
-    {/* Bugün */}
-    <div style={{background:T.bgCard,border:`1.5px solid ${T.cardBorder}`,boxShadow:T.shadow,borderRadius:18,padding:"20px",marginBottom:16}}>
-      <div style={{fontSize:14,fontWeight:600,color:T.textPrimary,marginBottom:14}}>📅 Bugün ({todayName})</div>
-      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16}}>
-        <div>
-          <div style={{fontSize:11,color:T.amberText,fontWeight:600,marginBottom:8}}>PAYLAŞIM ({todayPublish.length})</div>
-          {todayPublish.length === 0 ? (
-            <div style={{fontSize:12,color:T.textMuted}}>Bugün paylaşım yok</div>
-          ) : (
-            <div style={{display:"flex",flexDirection:"column",gap:6}}>
-              {todayPublish.slice(0,6).map(c=>(
-                <div key={c.id} style={{fontSize:12,color:T.textPrimary,padding:"6px 10px",background:"rgba(242,81,36,0.12)",borderRadius:6,borderLeft:`2px solid ${c.accentColor}`}}>{c.name}</div>
-              ))}
-              {todayPublish.length>6 && (
-                <button onClick={()=>setTodayModal("publish")} style={{marginTop:2,padding:"7px",borderRadius:6,border:`1px dashed ${T.borderLight}`,background:"transparent",color:T.textSecondary,fontSize:11,fontWeight:600,cursor:"pointer"}}>+ {todayPublish.length-6} tane daha (detay)</button>
-              )}
-            </div>
-          )}
-        </div>
-        <div>
-          <div style={{fontSize:11,color:T.pinkText,fontWeight:600,marginBottom:8}}>ÇEKİM ({todayShoot.length})</div>
-          {todayShoot.length === 0 ? (
-            <div style={{fontSize:12,color:T.textMuted}}>Bugün çekim yok</div>
-          ) : (
-            <div style={{display:"flex",flexDirection:"column",gap:6}}>
-              {todayShoot.slice(0,6).map(c=>(
-                <div key={c._anahtar} style={{fontSize:12,color:T.textPrimary,padding:"6px 10px",background:"rgba(236,72,153,0.12)",borderRadius:6,borderLeft:`2px solid ${c.accentColor}`}}>📷 {c.name}{c._shootTitle?` · ${c._shootTitle}`:""}</div>
-              ))}
-              {todayShoot.length>6 && (
-                <button onClick={()=>setTodayModal("shoot")} style={{marginTop:2,padding:"7px",borderRadius:6,border:`1px dashed ${T.borderLight}`,background:"transparent",color:T.textSecondary,fontSize:11,fontWeight:600,cursor:"pointer"}}>+ {todayShoot.length-6} tane daha (detay)</button>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-
-    {/* Bugün detay modalı */}
-    {todayModal && (()=>{
-      const list = todayModal==="publish" ? todayPublish : todayShoot;
-      const isPublish = todayModal==="publish";
-      return (
-        <Modal title={`${isPublish?"📅 Paylaşım":"📷 Çekim"} — Bugün (${list.length})`} onClose={()=>setTodayModal(null)} width={480}>
-          <div style={{display:"flex",flexDirection:"column",gap:6,maxHeight:480,overflowY:"auto"}}>
-            {list.map(c=>(
-              <div key={c._anahtar||c.id} onClick={()=>{setPage("clients");setTodayModal(null);}} style={{fontSize:13,color:T.textPrimary,padding:"9px 12px",background:isPublish?"rgba(242,81,36,0.12)":"rgba(236,72,153,0.12)",borderRadius:8,borderLeft:`3px solid ${c.accentColor}`,cursor:"pointer",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-                <span>{isPublish?"":"📷 "}{c.name}{!isPublish&&c._shootTitle?` · ${c._shootTitle}`:""}</span>
-                {c.publishTimes && c.publishTimes.length>0 && isPublish && <span style={{fontSize:11,color:T.amberText}}>{c.publishTimes.join(", ")}</span>}
-              </div>
-            ))}
-          </div>
-        </Modal>
-      );
-    })()}
-
-    {/* Görev İlerlemesi */}
-    <div style={{background:T.bgCard,border:`1.5px solid ${T.cardBorder}`,boxShadow:T.shadow,borderRadius:18,padding:"20px",marginBottom:16}}>
-      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}}>
-        <span style={{fontSize:14,fontWeight:600,color:T.textPrimary}}>📋 Görev İlerlemesi</span>
-        <span style={{fontSize:16,fontWeight:700,color:T.amber}}>{taskProgress}%</span>
-      </div>
-      <div style={{height:10,background:T.bgSurface,borderRadius:5,overflow:"hidden",border:`1px solid ${T.border}`}}>
-        <div style={{height:"100%",width:`${taskProgress}%`,background:`linear-gradient(90deg, ${T.indigo}, ${T.amber}, ${T.green})`,borderRadius:5,transition:"width 0.6s ease"}} />
-      </div>
-      <div style={{display:"flex",gap:16,marginTop:10,fontSize:12,color:T.textMuted}}>
-        <span>✓ {doneTasks} tamamlandı</span>
-        <span>→ {activeTasks} devam ediyor</span>
-      </div>
-    </div>
-
     {/* Hızlı Erişim Kartları */}
     <div style={{fontSize:13,fontWeight:600,color:T.textSecondary,marginBottom:12}}>Hızlı Erişim</div>
-    <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:14}}>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:14}}>
       <NavCard icon="🏢" label="Müşteriler" value={clients.length} sub="Aktif müşteri" color={T.textPrimary} target="clients" />
       <NavCard icon="👥" label="Çalışanlar" value={staff.length} sub="Ekip üyesi" color={T.textPrimary} target="staff" />
-      <NavCard icon="📋" label="Görevler" value={activeTasks} sub="Aktif görev" color={T.amberText} target="tasks" />
       <NavCard icon="📅" label="Bu Ay Paylaşım" value={totalPosts} sub="Yayınlanan" color={T.greenText} target="clients" />
     </div>
 
@@ -6908,6 +6832,7 @@ function getPerms(s) {
 
 // Menüde görünürlük ve sayfanın açılabilmesi (URL/hash ile gelinse bile) aynı kurala bağlı
 function canAccessPage(id, perms) {
+  if (id === 'tasks') return false; // Görevler 12.12.2026'da kaldırıldı (yerine Notlar); kayıtlar duruyor, geri açmak için bu satırı silin
   if (id === 'staff') return perms.manageStaff;
   if (id === 'pricing') return perms.finance || perms.manageClients;
   if (id === 'reports') return perms.reports;
@@ -13094,11 +13019,6 @@ function GlobalSearch({ clients, tasks, setPage, allStaff }) {
         results.push({ type: "Soğuk Arama", icon: "📞", label: l.business_name, sub: l.city || l.phone || "", page: "leads", color: T.amberText });
       }
     });
-    tasks.forEach(t => {
-      if ((t.title || "").toLocaleLowerCase("tr-TR").includes(term) || (t.description || "").toLocaleLowerCase("tr-TR").includes(term)) {
-        results.push({ type: "Görev", icon: "📋", label: t.title, sub: t.description || "", page: "tasks", color: T.greenText });
-      }
-    });
     ideas.forEach(i => {
       if ((i.title || "").toLocaleLowerCase("tr-TR").includes(term) || (i.description || "").toLocaleLowerCase("tr-TR").includes(term)) {
         results.push({ type: "Fikir", icon: "💡", label: i.title, sub: i.description || "", page: "ideas", color: "#F59E0B" });
@@ -13243,20 +13163,11 @@ function NotificationBell({ clients, tasks, perms, setPage, currentStaff, notlar
   if (followLeads.length) notifs.push({ icon: "📞", title: `${followLeads.length} potansiyel müşteri bugün aranacak`, sub: followLeads.map(l => l.business_name).join(", "), page: "leads", sev: "mid" });
   if (agreedLeads.length) notifs.push({ icon: "✅", title: `${agreedLeads.length} anlaşılan potansiyel taşınmayı bekliyor`, sub: agreedLeads.map(l => l.business_name).join(", "), page: "leads", sev: "mid" });
 
-  // ── Görev bazlı uyarılar ──
-  // Teslim tarihi geçmiş, hâlâ tamamlanmamış görevler
-  const overdueTasks = tasks.filter(t => {
-    if (!t.due || t.due === "—" || t.due.length < 8) return false;
-    if (t.col === "done" || t.col === "published" || t.col === "planlayici") return false;
-    return t.due < todayStr;
-  });
-  if (overdueTasks.length) notifs.push({ icon: "⏰", title: `${overdueTasks.length} görevin teslim tarihi geçti`, sub: overdueTasks.map(t => t.title).join(", "), page: "tasks", sev: "high" });
-
   // Bugün paylaşım günü olan ama bugün henüz paylaşım yapılmamış müşteriler
   const publishedTodayIds = new Set();
   clients.forEach(c => (c.publishesList || []).forEach(p => { if (p.publishedAt && String(p.publishedAt).slice(0, 10) === todayStr) publishedTodayIds.add(c.id); }));
   const pendingPublishToday = todayPublish.filter(c => !publishedTodayIds.has(c.id));
-  if (pendingPublishToday.length) notifs.push({ icon: "🔔", title: `${pendingPublishToday.length} müşterinin bugünkü paylaşımı henüz yapılmadı`, sub: pendingPublishToday.map(c => c.name).join(", "), page: "tasks", sev: "mid" });
+  if (pendingPublishToday.length) notifs.push({ icon: "🔔", title: `${pendingPublishToday.length} müşterinin bugünkü paylaşımı henüz yapılmadı`, sub: pendingPublishToday.map(c => c.name).join(", "), page: "planlayici", sev: "mid" });
 
   // Sözleşmesi yaklaşan / biten müşteriler (yenileme)
   const expiredContracts = clients.filter(c => { if (!c.contractEnd) return false; return new Date(c.contractEnd) < today; });
