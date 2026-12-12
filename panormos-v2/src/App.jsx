@@ -6048,7 +6048,7 @@ function GununOzeti({ setPage }) {
       if (cekim.error || plan.error || paylasilan.error) { setHata(true); setV(eski => eski?.gun === gun ? eski : null); return; }
       const planlar = (plan.data || []).filter(p => p.durum !== 'iptal');
       setHata(false);
-      setV({ gun, cekim: (cekim.data || []).filter(c => c.status !== 'cancelled').length, planlanan: planlar.length, hatali: planlar.filter(p => p.durum === 'hata').length, paylasilan: (paylasilan.data || []).length });
+      setV({ gun, cekim: (cekim.data || []).filter(c => c.status !== 'cancelled').length, planlanan: planlar.length, kalan: planlar.filter(p => p.durum === 'bekliyor' || p.durum === 'hazirlaniyor').length, hatali: planlar.filter(p => p.durum === 'hata').length, paylasilan: (paylasilan.data || []).length });
     };
     yukle();
     const bak = () => { if (document.visibilityState === "visible") yukle(); };
@@ -6060,8 +6060,9 @@ function GununOzeti({ setPage }) {
   const selam = h < 12 ? "Günaydın ☀️" : h < 18 ? "İyi çalışmalar 👋" : "İyi akşamlar 🌙";
   const kutular = [
     { icon: "📷", label: "Bugün çekim", val: v?.cekim, renk: "#FF2E88", color: T.pinkText, page: "shoots" },
-    { icon: "🗓️", label: "Bugüne planlanan paylaşım", val: v?.planlanan, renk: "#2D5BFF", color: T.indigoText, page: "planlayici", not: v?.hatali ? `${v.hatali} tanesi paylaşılamadı` : "" },
+    { icon: "🗓️", label: "Bugüne planlanan paylaşım", val: v?.planlanan, renk: "#2D5BFF", color: T.indigoText, page: "planlayici" },
     { icon: "✅", label: "Bugün paylaşılan", val: v?.paylasilan, renk: "#22B07D", color: T.greenText, page: "planlayici" },
+    { icon: "⏳", label: "Bugün kalan paylaşım", val: v?.kalan, renk: "#E0A800", color: T.amberText, page: "planlayici", not: v?.hatali ? `Ayrıca ${v.hatali} paylaşım yapılamadı` : "" },
   ];
   return (
     <div style={{background:T.bgCard,border:`1.5px solid ${T.cardBorder}`,borderRadius:20,padding:"18px 18px",marginBottom:18,boxShadow:T.shadow}}>
