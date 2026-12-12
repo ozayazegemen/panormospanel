@@ -29,21 +29,27 @@ async function siteAc(adres, sinyal) {
     if (yeni) { url = new URL(yeni, url); continue; }
     if (!r.ok || !/html/i.test(r.headers.get("content-type") || "")) throw new Error("Site okunamadı");
     let html = ""; const coz = new TextDecoder();
-    for await (const parca of r.body) { html += coz.decode(parca, { stream: true }); if (html.length > 600000) break; }
+    for await (const parca of r.body) { html += coz.decode(parca, { stream: true }); if (html.length > 4000000) break; }
     return html;
   }
   throw new Error("Site okunamadı");
 }
-const coz = (t) => t.replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => { try { return String.fromCodePoint(+n); } catch (e) { return " "; } });
+const HARF = { ccedil: "ç", Ccedil: "Ç", ouml: "ö", Ouml: "Ö", uuml: "ü", Uuml: "Ü", rsquo: "'", lsquo: "'", ldquo: '"', rdquo: '"', hellip: "...", ndash: "-", mdash: "-", acirc: "â", icirc: "î", lt: " ", gt: " " };
+const coz = (t) => t.replace(/&([A-Za-z]+);/g, (tam, ad) => HARF[ad] ?? tam).replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => { try { return String.fromCodePoint(+n); } catch (e) { return " "; } });
 async function siteOku(adres) {
   const ctl = new AbortController(); const z = setTimeout(() => ctl.abort(), 4000);
   try {
     const html = await siteAc(adres, ctl.signal);
-    const ig = [...html.matchAll(/instagram\.com\/([A-Za-z0-9._]{2,30})/gi)].map(m => m[1].replace(/\.+$/, "")).find(a => !/^(p|reel|reels|stories|explore|accounts|embed\.js|developer|about|tv|share)$/i.test(a)) || "";
+    const sade = html.replace(/<(script|style|noscript|svg|title)\b[\s\S]*?(<\/\1>|$)/gi, " ").replace(/<!--[\s\S]*?-->/g, " ");
+    // Önce sayfadaki gerçek bağlantılara, yoksa kodun içindeki tam adreslere bakılır
+    const igBul = (h) => [...h.matchAll(/\/\/(?:www\.)?instagram\.com\/([A-Za-z0-9._]{3,30})(?=["'?/\\#\s<&])/gi)].map(m => m[1]).find(a => !/^(p|reel|reels|stories|explore|accounts|embed\.js|developer|about|share|wix)$/i.test(a)) || "";
+    const ig = igBul(sade) || igBul(html);
     const baslik = coz((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || "").replace(/\s+/g, " ").trim().slice(0, 200);
     const aciklama = coz((html.match(/<meta[^>]+name=["']description["'][^>]*content=["']([^"']*)/i) || [])[1] || "").trim().slice(0, 400);
-    const metin = coz(html.replace(/<(script|style|noscript|svg)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 1800);
-    return { ig, site: { baslik, metin: [aciklama, metin].filter(Boolean).join(" · ") } };
+    const metin = coz(sade.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 1800);
+    // Yazısı neredeyse olmayan site (yalnız başlık, görsel ya da sonradan yüklenen içerik) "okundu" sayılmaz; yoksa mesaj uydurma ayrıntıyla yazılır
+    const yazi = [aciklama, metin].filter(Boolean).join(" · ");
+    return { ig, site: yazi.length >= 120 ? { baslik, metin: yazi } : null };
   } finally { clearTimeout(z); }
 }
 
