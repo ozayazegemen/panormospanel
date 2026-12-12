@@ -134,30 +134,72 @@ export function BanaNotlar({ notBilgi, clients, staff, currentStaff, perms, setP
   </div>;
 }
 
+const gunAnahtari = (d) => `${d.getFullYear()}-${ikiHane(d.getMonth() + 1)}-${ikiHane(d.getDate())}`;
+const gunden = (k) => { const [y, a, g] = k.split("-").map(Number); return new Date(y, a - 1, g); };
+const gunEkle = (k, n) => { const d = gunden(k); d.setDate(d.getDate() + n); return gunAnahtari(d); };
+// Seçili günde yeni not: bugünse bir sonraki tam saat, başka günse 09:00
+const gunVarsayilanSaat = (k) => { const n = new Date(), d = gunden(k); d.setHours(k === gunAnahtari(n) ? Math.min(23, n.getHours() + 1) : 9, 0, 0, 0); return d.toISOString(); };
+
+// Haftanın günleri: güne basınca o günün notları görünür; sayı o günkü yapılacak notları gösterir
+function GunSecici({ gun, setGun, notlar }) {
+  const bugun = gunAnahtari(new Date());
+  const [hafta, setHafta] = useState(() => gunEkle(bugun, -((new Date().getDay() + 6) % 7)));
+  const haftayaGit = (k) => setHafta(gunEkle(k, -((gunden(k).getDay() + 6) % 7)));
+  const gunler = Array.from({ length: 7 }, (_, i) => gunEkle(hafta, i));
+  const say = {};
+  notlar.forEach(n => { if (!n.zaman) return; const k = gunAnahtari(new Date(n.zaman)); const x = say[k] ||= { acik: 0, biten: 0 }; if (n.yapildi) x.biten++; else x.acik++; });
+  const ok = { width: 34, flexShrink: 0, borderRadius: 10, border: `1px solid ${T.border}`, background: "transparent", color: T.textSecondary, cursor: "pointer", fontSize: 17 };
+  return <div style={{ background: T.bgCard, border: `1.5px solid ${T.cardBorder}`, borderRadius: 16, padding: 14, marginBottom: 16 }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+      <div style={{ fontSize: 13.5, fontWeight: 800, color: T.textPrimary, flex: 1, minWidth: 150 }}>{gunden(gunler[0]).toLocaleDateString("tr-TR", { day: "numeric", month: "long" })} – {gunden(gunler[6]).toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric" })}</div>
+      <input type="date" aria-label="Gün seç" value={gun} onChange={e => { const k = e.target.value; setGun(k); if (k) haftayaGit(k); }} style={{ background: T.bgInput, border: `1px solid ${T.border}`, borderRadius: 9, padding: "6px 9px", fontSize: 12.5, color: T.textPrimary, outline: "none", colorScheme: T.bg === "#0E0E14" ? "dark" : "light" }} />
+      <Btn onClick={() => { setGun(bugun); haftayaGit(bugun); }} style={{ fontSize: 12 }}>Bugün</Btn>
+      <Btn variant={gun ? "ghost" : "primary"} onClick={() => setGun("")} style={{ fontSize: 12 }}>Tüm günler</Btn>
+    </div>
+    <div style={{ display: "flex", gap: 6 }}>
+      <button type="button" aria-label="Önceki hafta" onClick={() => setHafta(gunEkle(hafta, -7))} style={ok}>‹</button>
+      <div style={{ flex: 1, minWidth: 0, display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 5 }}>
+        {gunler.map(k => { const d = gunden(k), sec = k === gun, x = say[k]; return <button key={k} type="button" aria-pressed={sec} aria-label={`${d.toLocaleDateString("tr-TR", { day: "numeric", month: "long", weekday: "long" })}${x ? `, ${x.acik} yapılacak, ${x.biten} yapıldı` : ""}`} onClick={() => setGun(sec ? "" : k)}
+          style={{ padding: "8px 2px 7px", borderRadius: 11, cursor: "pointer", border: `1.5px solid ${sec ? T.amber : k === bugun ? T.amber + "88" : T.border}`, background: sec ? T.amber : T.bgInput, color: sec ? "#fff" : T.textPrimary, display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+          <span style={{ fontSize: 10.5, fontWeight: 600, opacity: .8 }}>{d.toLocaleDateString("tr-TR", { weekday: "short" })}</span>
+          <span style={{ fontSize: 16, fontWeight: 800, lineHeight: 1.2 }}>{d.getDate()}</span>
+          <span style={{ fontSize: 10.5, fontWeight: 700, height: 14, color: sec ? "#fff" : x?.acik ? T.amberText : T.greenText }}>{x?.acik ? `${x.acik} not` : x?.biten ? "✓" : ""}</span>
+        </button>; })}
+      </div>
+      <button type="button" aria-label="Sonraki hafta" onClick={() => setHafta(gunEkle(hafta, 7))} style={ok}>›</button>
+    </div>
+  </div>;
+}
+
 export default function NotlarPage({ notBilgi, clients, staff, currentStaff, perms }) {
   const { notlar, notHata, yenile } = notBilgi;
   const [durum, setDurum] = useState("acik");
   const [kisi, setKisi] = useState("");
   const [musteri, setMusteri] = useState("");
+  const [gun, setGun] = useState("");   // seçili gün (YYYY-AA-GG); boşsa bütün günler
   const [form, setForm] = useState(null);
-  const uyan = (notlar || []).filter(n => (!kisi || notBanaMi(n, kisi)) && (!musteri || n.client_id === musteri));
+  const kisiMusteri = (notlar || []).filter(n => (!kisi || notBanaMi(n, kisi)) && (!musteri || n.client_id === musteri));
+  const uyan = gun ? kisiMusteri.filter(n => n.zaman && gunAnahtari(new Date(n.zaman)) === gun) : kisiMusteri;
   const acik = sirala(uyan.filter(n => !n.yapildi)), biten = uyan.filter(n => n.yapildi);
-  const liste = durum === "acik" ? acik : biten;
+  // Gün seçiliyken o günün bütün notları birlikte görünür: önce yapılacaklar, sonra yapılanlar
+  const liste = gun ? [...acik, ...sirala(biten)] : durum === "acik" ? acik : biten;
+  const gunAdi = gun && gunden(gun).toLocaleDateString("tr-TR", { day: "numeric", month: "long", weekday: "long" });
   const notluMusteriler = clients.filter(c => c.id === musteri || (notlar || []).some(n => n.client_id === c.id));
   return <div style={{ maxWidth: 900 }}>
+    <GunSecici gun={gun} setGun={setGun} notlar={kisiMusteri} />
     <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 16 }}>
-      <div style={{ display: "flex", gap: 4, background: T.bgInput, borderRadius: 10, padding: 4 }}>
+      {gun ? <div style={{ fontSize: 14, fontWeight: 800, color: T.textPrimary }}>{gunAdi} ({liste.length})</div> : <div style={{ display: "flex", gap: 4, background: T.bgInput, borderRadius: 10, padding: 4 }}>
         {[["acik", `Yapılacak (${acik.length})`], ["biten", `Yapıldı (${biten.length})`]].map(([v, l]) => <button key={v} type="button" onClick={() => setDurum(v)} style={{ padding: "8px 14px", borderRadius: 8, border: "none", background: durum === v ? T.bgCard : "transparent", color: durum === v ? T.textPrimary : T.textMuted, fontSize: 12.5, fontWeight: 700, cursor: "pointer" }}>{l}</button>)}
-      </div>
+      </div>}
       <div style={{ width: 170 }}><Select value={kisi} onChange={e => setKisi(e.target.value)}><option value="">Tüm çalışanlar</option>{staff.map(s => <option key={s.id} value={s.id}>{s.id === currentStaff.id ? "Ben" : s.name}</option>)}</Select></div>
       <div style={{ width: 190 }}><Select value={musteri} onChange={e => setMusteri(e.target.value)}><option value="">Tüm müşteriler</option>{notluMusteriler.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></div>
       <div style={{ flex: 1 }} />
-      <Btn variant="primary" onClick={() => setForm({ client_id: musteri, atananlar: kisi ? [kisi] : [] })}>+ Yeni not</Btn>
+      <Btn variant="primary" onClick={() => setForm({ client_id: musteri, atananlar: kisi ? [kisi] : [], zaman: gun ? gunVarsayilanSaat(gun) : null })}>+ Yeni not</Btn>
     </div>
     {notHata && <div style={{ fontSize: 12.5, color: T.redText, marginBottom: 12 }}>Notlar yüklenemedi: {notHata}</div>}
     {notlar === null && !notHata ? <div style={{ fontSize: 13, color: T.textMuted }}>Yükleniyor…</div>
       : liste.length ? liste.map(n => <NotSatiri key={n.id} n={n} {...{ clients, staff, currentStaff, perms, yenile }} onDuzenle={setForm} />)
-        : !notHata && <div style={{ textAlign: "center", padding: "44px 20px", border: `1.5px dashed ${T.borderLight}`, borderRadius: 16, color: T.textMuted, fontSize: 13 }}>{durum === "acik" ? "Yapılacak not yok." : "Yapıldı diye işaretlenen not yok."}</div>}
+        : !notHata && <div style={{ textAlign: "center", padding: "44px 20px", border: `1.5px dashed ${T.borderLight}`, borderRadius: 16, color: T.textMuted, fontSize: 13 }}>{gun ? `${gunAdi} için not yok.` : durum === "acik" ? "Yapılacak not yok." : "Yapıldı diye işaretlenen not yok."}</div>}
     {form && <NotFormu ilk={form} {...{ clients, staff, currentStaff, yenile }} onKapat={() => setForm(null)} />}
   </div>;
 }
