@@ -6024,8 +6024,60 @@ function bugunkuCekimler(clients, gun = new Date()) {
   return clients.flatMap(c => {
     const planli = (c.extraShoots || []).filter(s => s.date === bugun);
     if (planli.length) return planli.map((s, i) => ({ ...c, _anahtar: `${c.id}-${s.shootId || s.taskId || i}`, _shootTitle: s.title }));
-    return (c.shootDays || []).some(d => weekdayIndexOf(d) === wd) ? [{ ...c, _anahtar: c.id, _shootTitle: "" }] : [];
+    return (c.shootDays || []).some(d => weekdayIndexOf(d) === wd) ? [{ ...c, _anahtar: c.id, _shootTitle: "haftalık çekim günü, saat planlanmadı" }] : [];
   });
+}
+
+// Ana sayfadaki günün özeti: bugünkü çekimler (Çekimler sayfası), planlayıcıda bugüne planlanan ve bugün paylaşılanlar.
+// Dakikada bir ve sekmeye dönünce yenilenir; gece yarısı geçince kendiliğinden yeni güne geçer.
+function GununOzeti({ setPage }) {
+  const [v, setV] = useState(null);
+  const [hata, setHata] = useState(false);
+  useEffect(() => {
+    let iptal = false;
+    const yukle = async () => {
+      const n = new Date();
+      const bas = new Date(n.getFullYear(), n.getMonth(), n.getDate()), son = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1);
+      const gun = ymdOf(bas), b = bas.toISOString(), s = son.toISOString();
+      const [cekim, plan, paylasilan] = await Promise.all([
+        supabase.from('shoots').select('id,status').eq('shoot_date', gun),
+        supabase.from('planli_paylasimlar').select('id,durum').gte('zaman', b).lt('zaman', s),
+        supabase.from('planli_paylasimlar').select('id').eq('durum', 'paylasildi').gte('paylasildi_at', b).lt('paylasildi_at', s),
+      ]);
+      if (iptal) return;
+      if (cekim.error || plan.error || paylasilan.error) { setHata(true); setV(eski => eski?.gun === gun ? eski : null); return; }
+      const planlar = (plan.data || []).filter(p => p.durum !== 'iptal');
+      setHata(false);
+      setV({ gun, cekim: (cekim.data || []).filter(c => c.status !== 'cancelled').length, planlanan: planlar.length, hatali: planlar.filter(p => p.durum === 'hata').length, paylasilan: (paylasilan.data || []).length });
+    };
+    yukle();
+    const bak = () => { if (document.visibilityState === "visible") yukle(); };
+    const t = setInterval(bak, 60000);
+    document.addEventListener("visibilitychange", bak);
+    return () => { iptal = true; clearInterval(t); document.removeEventListener("visibilitychange", bak); };
+  }, []);
+  const h = new Date().getHours();
+  const selam = h < 12 ? "Günaydın ☀️" : h < 18 ? "İyi çalışmalar 👋" : "İyi akşamlar 🌙";
+  const kutular = [
+    { icon: "📷", label: "Bugün çekim", val: v?.cekim, renk: "#FF2E88", color: T.pinkText, page: "shoots" },
+    { icon: "🗓️", label: "Bugüne planlanan paylaşım", val: v?.planlanan, renk: "#2D5BFF", color: T.indigoText, page: "planlayici", not: v?.hatali ? `${v.hatali} tanesi paylaşılamadı` : "" },
+    { icon: "✅", label: "Bugün paylaşılan", val: v?.paylasilan, renk: "#22B07D", color: T.greenText, page: "planlayici" },
+  ];
+  return (
+    <div style={{background:T.bgCard,border:`1.5px solid ${T.cardBorder}`,borderRadius:20,padding:"18px 18px",marginBottom:18,boxShadow:T.shadow}}>
+      <div style={{fontSize:13.5,fontWeight:800,color:T.textPrimary,marginBottom:12}}>{selam} — İşte bugünün özeti:</div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(160px,1fr))",gap:10}}>
+        {kutular.map(k => (
+          <div key={k.label} className="pm-ozet" onClick={()=>setPage(k.page)} style={{background:k.val>0?`${k.renk}1F`:T.bgInput,border:`1.5px solid ${k.val>0?k.renk:T.border}`,borderRadius:14,padding:"12px 14px",cursor:"pointer",display:"flex",flexDirection:"column",gap:3}}>
+            <div className="pm-sayi" style={{fontSize:26,color:k.val>0?k.color:T.textMuted,lineHeight:1}}>{k.val ?? "–"}</div>
+            <div style={{fontSize:11.5,color:T.textSecondary}}>{k.icon} {k.label}</div>
+            {k.not && <div style={{fontSize:11,fontWeight:700,color:T.redText}}>{k.not}</div>}
+          </div>
+        ))}
+      </div>
+      {hata && !v && <div style={{fontSize:12,color:T.redText,marginTop:10}}>Sayılar yüklenemedi; bir dakika içinde yeniden denenecek.</div>}
+    </div>
+  );
 }
 
 function DashboardPage({clients, staff, tasks, setPage, perms, allClients, allStaff, refreshData, currentStaff, notBilgi}) {
@@ -6050,6 +6102,8 @@ function DashboardPage({clients, staff, tasks, setPage, perms, allClients, allSt
   const todayStr = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}-${String(today.getDate()).padStart(2,"0")}`;
   const todayShoot = bugunkuCekimler(clients, today);
   const todayName = ["Pazartesi","Salı","Çarşamba","Perşembe","Cuma","Cumartesi","Pazar"][wd];
+  const [, setGun] = useState(() => ymdOf(new Date()));
+  useEffect(() => { const t = setInterval(() => setGun(ymdOf(new Date())), 30000); return () => clearInterval(t); }, []);
   const [todayModal, setTodayModal] = useState(null); // "publish" | "shoot" | null
   // Fatura kesilecek müşteriler (yalnızca yönetici): anlaşma gününe 5 gün kala başlar
   const [billInvoices, setBillInvoices] = useState(null);
@@ -6091,36 +6145,7 @@ function DashboardPage({clients, staff, tasks, setPage, perms, allClients, allSt
       </div>
     </div>
 
-    {/* ☀️ Bugünün Özeti (sabah özeti panosu) */}
-    {(()=>{
-      const dueToday = tasks.filter(t=>t.due===todayStr && t.col!=="done" && t.col!=="published" && t.col!=="planlayici");
-      const overdue = tasks.filter(t=>t.due && t.due!=="—" && t.due.length>=8 && t.due<todayStr && t.col!=="done" && t.col!=="published" && t.col!=="planlayici");
-      const inRevision = tasks.filter(t=>t.col==="revision");
-      const pendingApproval = tasks.filter(t=>t.col==="approval");
-      const items = [
-        {icon:"📅",label:"Bugün Paylaşım",val:todayPublish.length,color:T.amberText,page:"clients"},
-        {icon:"📷",label:"Bugün Çekim",val:todayShoot.length,color:T.pinkText,page:"calendar"},
-        {icon:"⏰",label:"Bugün Teslim",val:dueToday.length,color:T.indigoText,page:"tasks"},
-        {icon:"🔴",label:"Geciken Görev",val:overdue.length,color:T.redText,page:"tasks"},
-        {icon:"🔄",label:"Revizede",val:inRevision.length,color:T.redText,page:"tasks"},
-        {icon:"📤",label:"Onay Bekleyen",val:pendingApproval.length,color:"#25D366",page:"tasks"},
-      ];
-      const greeting = (()=>{ const h=today.getHours(); if(h<12) return "Günaydın ☀️"; if(h<18) return "İyi çalışmalar 👋"; return "İyi akşamlar 🌙"; })();
-      return (
-        <div style={{background:T.bgCard,border:`1.5px solid ${T.cardBorder}`,borderRadius:20,padding:"18px 18px",marginBottom:18,boxShadow:T.shadow}}>
-          <div style={{fontSize:13.5,fontWeight:800,color:T.textPrimary,marginBottom:12}}>{greeting} — İşte bugünün özeti:{todayShoot.length>0&&<span style={{color:T.pinkText}}> 📷 Bugün çekim günü, {todayShoot.length} çekim var.</span>}</div>
-          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(120px,1fr))",gap:10}}>
-            {items.map((it,i)=>(
-              <div key={i} className="pm-ozet" onClick={()=>setPage(it.page)} style={{background:it.val>0?`${PM_RENKLER[i%PM_RENKLER.length]}1F`:T.bgInput,border:`1.5px solid ${it.val>0?PM_RENKLER[i%PM_RENKLER.length]:T.border}`,borderRadius:14,padding:"12px 14px",cursor:"pointer",transition:"transform .15s",display:"flex",flexDirection:"column",gap:3}}
-                onMouseEnter={e=>e.currentTarget.style.transform="translateY(-3px) rotate(-1deg)"} onMouseLeave={e=>e.currentTarget.style.transform="none"}>
-                <div className="pm-sayi" style={{fontSize:24,color:it.val>0?it.color:T.textMuted,lineHeight:1}}>{it.val}</div>
-                <div style={{fontSize:11,color:T.textMuted}}>{it.icon} {it.label}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      );
-    })()}
+    <GununOzeti setPage={setPage} />
 
     <BanaNotlar notBilgi={notBilgi} clients={clients} staff={staff} currentStaff={currentStaff} perms={perms} setPage={setPage} />
 
