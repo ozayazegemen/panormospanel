@@ -8446,7 +8446,10 @@ function LeadsPage({ refreshData, currentStaff }) {
   const [waModal, setWaModal] = useState(null);     // WhatsApp mesajı: { lead, text, busy }
   const [imp, setImp] = useState(null);             // Excel'den yükleme: { fileName, aoa, headerRow, map, city, district, source, busy }
   const [search, setSearch] = useState("");
-  const [shown, setShown] = useState(50);           // uzun listelerde ilk 50 kayıt, "Daha Fazla Göster" ile artar
+  // İş kolu ve "yazıldı mı" süzgeci; iş kolu "Yeni Müşteri Bul"da seçilen sektörden gelir
+  const [isKolu, setIsKolu] = useState("");
+  const [yazildi, setYazildi] = useState("");
+  const [shown, setShown] = useState(50);          // uzun listelerde ilk 50 kayıt, "Daha Fazla Göster" ile artar
   const impFileRef = useRef(null);
 
   // Görüşmeyi kaydeder: geçmişe ekler, son görüşme ve sonraki takip tarihini yazar
@@ -8632,13 +8635,23 @@ function LeadsPage({ refreshData, currentStaff }) {
   };
 
   const aranan = bankNorm(search);
-  const filtered = leads.filter(l => {
+  const durumdaMi = (l) => {
     if (aranan && !bankNorm([l.business_name, l.contact_name, l.phone, l.sector, l.address, l.district, l.source].filter(Boolean).join(" ")).includes(aranan)) return false;
     if (filter === "takip") return leadFollowDue(l);
     if (filter === "active") return l.status === "potential" || l.status === "agreed";
     if (filter === "all") return true;
     return l.status === filter;
-  });
+  };
+  const kolAdi = (l) => (l.sector || "").trim() || "İş kolu yok";
+  const ulasildi = (l) => (Array.isArray(l.contacts) ? l.contacts : []).length > 0;
+  const yazildiUyar = (l) => !yazildi || (yazildi === "evet") === ulasildi(l);
+  const durumdakiler = leads.filter(durumdaMi);
+  // İş kolu düğmeleri: durum ve arama süzgecine uyan kayıtlar üzerinden sayılır; kaçına ulaşıldığı da yazılır
+  const kollar = Object.values(durumdakiler.reduce((acc, l) => { const k = kolAdi(l); acc[k] = acc[k] || { ad: k, sayi: 0, ulasilan: 0 }; acc[k].sayi++; if (ulasildi(l)) acc[k].ulasilan++; return acc; }, {}))
+    .sort((a, b) => (a.ad === "İş kolu yok") - (b.ad === "İş kolu yok") || a.ad.localeCompare(b.ad, "tr"));
+  const filtered = durumdakiler.filter(l => (!isKolu || kolAdi(l) === isKolu) && yazildiUyar(l))
+    // Tüm iş kolları görünürken kayıtlar iş koluna göre gruplanır
+    .sort((a, b) => isKolu ? 0 : (kolAdi(a) === "İş kolu yok") - (kolAdi(b) === "İş kolu yok") || kolAdi(a).localeCompare(kolAdi(b), "tr"));
 
   const stats = {
     potential: leads.filter(l => l.status === "potential").length,
@@ -8739,24 +8752,42 @@ function LeadsPage({ refreshData, currentStaff }) {
           <button key={f.id} onClick={() => { setFilter(f.id); setShown(50); }} style={{ fontSize: 12, fontWeight: filter === f.id ? 600 : 400, padding: "6px 12px", borderRadius: 8, background: filter === f.id ? T.amber : T.bgInput, color: filter === f.id ? T.white : T.textSecondary, border: `1px solid ${filter === f.id ? T.amber : T.border}`, cursor: "pointer" }}>{f.l}</button>
         ))}
       </div>
-      <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 14 }}>
-        <div style={{ flex: 1, maxWidth: 420 }}><Input placeholder="Ara: işletme, yetkili, telefon, sektör, adres" value={search} onChange={e => { setSearch(e.target.value); setShown(50); }} /></div>
+      {/* İş kolu süzgeci */}
+      {kollar.length > 0 && <div style={{ marginBottom: 14 }}>
+        <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: .4, color: T.textMuted, marginBottom: 6 }}>İŞ KOLU</div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {[{ ad: "", etiket: `Tümü (${durumdakiler.length})` }, ...kollar.map(k => ({ ad: k.ad, etiket: `${k.ad} (${k.sayi}) · ${k.ulasilan} yazıldı` }))].map(k => (
+            <button key={k.ad || "-"} onClick={() => { setIsKolu(k.ad); setShown(50); }} style={{ fontSize: 12, fontWeight: isKolu === k.ad ? 600 : 400, padding: "6px 11px", borderRadius: 8, background: isKolu === k.ad ? T.indigoDim : T.bgInput, color: isKolu === k.ad ? T.indigoText : T.textSecondary, border: `1px solid ${isKolu === k.ad ? T.indigoText : T.border}`, cursor: "pointer" }}>{k.etiket}</button>
+          ))}
+        </div>
+      </div>}
+      <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 14, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 4 }}>
+          {[["", "Hepsi"], ["hayir", "Yazılmadı"], ["evet", "Yazıldı"]].map(([id, ad]) => (
+            <button key={id || "-"} onClick={() => { setYazildi(id); setShown(50); }} style={{ fontSize: 12, fontWeight: yazildi === id ? 600 : 400, padding: "6px 11px", borderRadius: 8, background: yazildi === id ? T.indigoDim : T.bgInput, color: yazildi === id ? T.indigoText : T.textSecondary, border: `1px solid ${yazildi === id ? T.indigoText : T.border}`, cursor: "pointer" }}>{ad}</button>
+          ))}
+        </div>
+        <div style={{ flex: 1, maxWidth: 420, minWidth: 220 }}><Input placeholder="Ara: işletme, yetkili, telefon, sektör, adres" value={search} onChange={e => { setSearch(e.target.value); setShown(50); }} /></div>
         <div style={{ fontSize: 12, color: T.textMuted }}>{filtered.length} kayıt</div>
       </div>
 
       {loading ? <div style={{ textAlign: "center", color: T.textMuted, padding: 30 }}>Yükleniyor...</div>
-        : filtered.length === 0 ? <div style={{ textAlign: "center", color: T.textMuted, padding: 40 }}>{search ? "Aramanıza uyan kayıt yok." : "Bu durumda kayıt yok. \"Yeni Müşteri Bul\" ya da \"Excel'den Yükle\" ile başlayın."}</div>
+        : filtered.length === 0 ? <div style={{ textAlign: "center", color: T.textMuted, padding: 40 }}>{search || isKolu || yazildi ? "Seçimlerinize uyan kayıt yok." : "Bu durumda kayıt yok. \"Yeni Müşteri Bul\" ya da \"Excel'den Yükle\" ile başlayın."}</div>
           : (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {filtered.slice(0, shown).map(l => {
+              {filtered.slice(0, shown).map((l, li, liste) => {
                 const st = LEAD_STATUS[l.status] || LEAD_STATUS.potential;
                 const isOpen = expanded === l.id;
+                const kolBasi = !isKolu && (li === 0 || kolAdi(liste[li - 1]) !== kolAdi(l));
+                const kol = kolBasi && kollar.find(k => k.ad === kolAdi(l));
                 return (
-                  <div key={l.id} style={{ background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: 12, overflow: "hidden" }}>
+                  <Fragment key={l.id}>
+                  {kolBasi && <div style={{ fontSize: 12, fontWeight: 700, color: T.textPrimary, margin: li ? "12px 0 2px" : "0 0 2px", display: "flex", gap: 8, alignItems: "baseline" }}>{kolAdi(l)}{kol && <span style={{ fontSize: 11, fontWeight: 400, color: T.textMuted }}>{kol.sayi} işletme · {kol.ulasilan} yazıldı</span>}</div>}
+                  <div style={{ background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: 12, overflow: "hidden" }}>
                     <div onClick={() => setExpanded(isOpen ? null : l.id)} style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 18px", cursor: "pointer", borderLeft: `3px solid ${st.dot}` }}>
                       <div style={{ width: 40, height: 40, borderRadius: "50%", background: st.dot, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, color: "#fff", flexShrink: 0 }}>📞</div>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 14, fontWeight: 600, color: T.textPrimary }}>{l.business_name}{leadIstemiyor(l) && <span style={{ marginLeft: 8, fontSize: 10.5, fontWeight: 700, padding: "2px 7px", borderRadius: 6, background: T.redDim, color: T.redText }}>🚫 yazma</span>}{l.google_rating ? <span style={{ color: T.amberText, marginLeft: 8, fontSize: 12 }}>★ {Number(l.google_rating).toFixed(1).replace(".", ",")} <span style={{ color: T.textMuted, fontWeight: 400 }}>({l.google_reviews || 0} yorum)</span></span> : null}</div>
+                        <div style={{ fontSize: 14, fontWeight: 600, color: T.textPrimary }}>{l.business_name}{ulasildi(l) && !leadIstemiyor(l) && <span title="Bu işletmeye mesaj atıldı ya da görüşüldü" style={{ marginLeft: 8, fontSize: 10.5, fontWeight: 700, padding: "2px 7px", borderRadius: 6, background: T.greenDim, color: T.greenText }}>✓ yazıldı</span>}{leadIstemiyor(l) && <span style={{ marginLeft: 8, fontSize: 10.5, fontWeight: 700, padding: "2px 7px", borderRadius: 6, background: T.redDim, color: T.redText }}>🚫 yazma</span>}{l.google_rating ? <span style={{ color: T.amberText, marginLeft: 8, fontSize: 12 }}>★ {Number(l.google_rating).toFixed(1).replace(".", ",")} <span style={{ color: T.textMuted, fontWeight: 400 }}>({l.google_reviews || 0} yorum)</span></span> : null}</div>
                         <div style={{ fontSize: 11, color: T.textMuted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{[l.contact_name, l.sector, [l.city, l.district].filter(Boolean).join(" / ")].filter(Boolean).join(" · ") || "—"}{l.phone ? " · " + l.phone : ""}</div>
                       </div>
                       {l.next_contact_at && (l.status === "potential" || l.status === "agreed") && <span style={{ fontSize: 10, fontWeight: 600, padding: "4px 9px", borderRadius: 6, whiteSpace: "nowrap", background: leadFollowDue(l) ? T.redDim : T.bgInput, color: leadFollowDue(l) ? T.redText : T.textMuted }}>🔔 {new Date(l.next_contact_at + "T00:00:00").toLocaleDateString("tr-TR")}</span>}
@@ -8821,6 +8852,7 @@ function LeadsPage({ refreshData, currentStaff }) {
                       </div>
                     )}
                   </div>
+                  </Fragment>
                 );
               })}
               {filtered.length > shown && <div style={{ textAlign: "center", padding: "6px 0" }}><Btn onClick={() => setShown(n => n + 50)}>Daha Fazla Göster ({filtered.length - shown} kayıt daha)</Btn></div>}
