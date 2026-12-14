@@ -7284,6 +7284,10 @@ const PRINT_STYLES = `
   .footer { background:#F25124; color:#fff; border-radius:8px; padding:12px 16px; margin-top:13px; display:flex; justify-content:space-between; page-break-inside:avoid; }
   .footer .t { font-weight:800; font-size:12px; margin-bottom:2px; }
   .footer .c { font-size:10px; line-height:1.6; }
+  .footer .qr { text-align:center; flex-shrink:0; }
+  .footer .qk { background:#fff; border-radius:6px; padding:5px; width:74px; height:74px; }
+  .footer .qk svg { width:64px; height:64px; display:block; }
+  .footer .qt { font-size:8px; font-weight:700; margin-top:3px; }
   .terms { font-size:8px; color:#8A8F98; margin-top:8px; line-height:1.45; page-break-inside:avoid; }
   @media print {
     html, body { height:auto; }
@@ -7324,7 +7328,9 @@ const withVat = (n) => Number(n || 0) * (1 + (QUOTE_SETTINGS.vat_rate || 20) / 1
 // Eski "KDV hariç" ifadesini nottan temizle
 const cleanPriceNote = (s) => String(s || "").replace(/[·\-|]?\s*KDV\s*hari[çc]/gi, "").replace(/[\s·\-|]+$/,"").trim();
 // PDF alt bilgi kutusu
-const footerHTML = (title, text) => `<div class="footer"><div><div class="t">${title}</div><div style="font-size:11px;">${text}</div></div><div class="c"><strong>Tel:</strong> ${QUOTE_SETTINGS.phone}<br><strong>E-posta:</strong> ${QUOTE_SETTINGS.email}<br><strong>Web:</strong> ${QUOTE_SETTINGS.web}</div></div>`;
+// Teklifteki QR: okutulunca web sitesine gider (çevrimdışı hazır SVG, yazdırmadan önce yükleme beklemez)
+const SITE_QR_SVG = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 25 25\" shape-rendering=\"crispEdges\"><path fill=\"#ffffff\" d=\"M0 0h25v25H0z\"/><path stroke=\"#000000\" d=\"M0 0.5h7m1 0h2m3 0h2m3 0h7M0 1.5h1m5 0h1m7 0h1m1 0h1m1 0h1m5 0h1M0 2.5h1m1 0h3m1 0h1m1 0h1m2 0h1m1 0h1m1 0h1m2 0h1m1 0h3m1 0h1M0 3.5h1m1 0h3m1 0h1m2 0h1m3 0h3m2 0h1m1 0h3m1 0h1M0 4.5h1m1 0h3m1 0h1m3 0h2m1 0h2m3 0h1m1 0h3m1 0h1M0 5.5h1m5 0h1m1 0h1m2 0h2m1 0h1m1 0h1m1 0h1m5 0h1M0 6.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M10 7.5h2m3 0h1M0 8.5h1m1 0h1m3 0h2m1 0h1m2 0h1m2 0h1m3 0h1m2 0h1m1 0h1M0 9.5h1m1 0h4m1 0h1m1 0h1m1 0h1m1 0h4m1 0h2m1 0h1m1 0h2M0 10.5h2m1 0h1m2 0h3m2 0h5m1 0h6m1 0h1M0 11.5h1m1 0h4m6 0h1m1 0h4m3 0h1M0 12.5h1m1 0h1m3 0h1m3 0h3m3 0h1m1 0h1m5 0h1M1 13.5h3m8 0h1m2 0h2m1 0h2m3 0h2M0 14.5h3m3 0h4m2 0h4m5 0h2m1 0h1M3 15.5h1m4 0h5m1 0h1m1 0h1m1 0h4M0 16.5h2m2 0h1m1 0h2m4 0h1m1 0h1m1 0h5m2 0h1M8 17.5h3m2 0h1m2 0h1m3 0h1m3 0h1M0 18.5h7m1 0h4m4 0h1m1 0h1m1 0h1m3 0h1M0 19.5h1m5 0h1m2 0h1m2 0h1m2 0h2m3 0h1m2 0h1M0 20.5h1m1 0h3m1 0h1m3 0h1m1 0h1m2 0h6m2 0h1M0 21.5h1m1 0h3m1 0h1m2 0h1m1 0h2m3 0h2m2 0h1m1 0h2M0 22.5h1m1 0h3m1 0h1m1 0h2m1 0h1m2 0h4m1 0h3m1 0h2M0 23.5h1m5 0h1m4 0h2m1 0h7M0 24.5h7m1 0h1m3 0h1m3 0h1m4 0h1m2 0h1\"/></svg>";
+const footerHTML = (title, text, qr = false) => `<div class="footer"><div><div class="t">${title}</div><div style="font-size:11px;">${text}</div></div><div style="display:flex;align-items:center;gap:14px;"><div class="c"><strong>Tel:</strong> ${QUOTE_SETTINGS.phone}<br><strong>E-posta:</strong> ${QUOTE_SETTINGS.email}<br><strong>Web:</strong> ${QUOTE_SETTINGS.web}</div>${qr ? `<div class="qr"><div class="qk">${SITE_QR_SVG}</div><div class="qt">Okut, siteyi gör</div></div>` : ""}</div></div>`;
 
 function printPricingCatalog(packages, addons, asPdf) {
   const now = new Date().toLocaleDateString("tr-TR");
@@ -7378,7 +7384,7 @@ function printQuote(quote, addonList, asPdf) {
     </div></div>
     ${addonHTML}
     ${quote.note ? `<h2>Not</h2><div class="intro">${quote.note}</div>` : ''}
-    ${footerHTML(QUOTE_SETTINGS.quote_footer_title, QUOTE_SETTINGS.quote_footer_text)}
+    ${footerHTML(QUOTE_SETTINGS.quote_footer_title, QUOTE_SETTINGS.quote_footer_text, true)}
     <div class="terms">Belirtilen fiyata %${QUOTE_SETTINGS.vat_rate} KDV eklenmiştir; toplam tutar KDV dahildir. · Minimum sözleşme süresi 3 aydır. · Reklam bütçeleri pakete dahil değildir. · Bu teklif 30 gün geçerlidir.</div>
   </body></html>`;
   if (asPdf) { downloadPdfFromHTML(html, `Teklif-${(quote.client_name || "Musteri").replace(/[^\wğüşıöçĞÜŞİÖÇ -]/g, "")}-${new Date().toISOString().slice(0,10)}.pdf`); return; }
