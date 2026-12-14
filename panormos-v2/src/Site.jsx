@@ -685,7 +685,7 @@ export function BlogSayfasi({ Icerik }) {
 export const PORTFOLYO_KATEGORILER = ["Reels & Video", "Fotoğraf", "Sosyal Medya", "Drone", "Tasarım", "Reklam", "Web & Yazılım"];
 const PF_RENKLER = ["sari", "pembe", "mavi", "yesil", "turuncu", "mor"];
 // Ana sayfadaki web işlerinden portfolyoda görünenler
-const PF_WEB_ISLER = ["Emlak Panelim", "Edin Peynir", "Ayaz Gayrimenkul"];
+const PF_WEB_ISLER = ["Emlak Panelim", "Edin Peynir", "Ayaz Gayrimenkul", "Adisyon ve kasa"];
 
 // Duvardaki video: ekranda göründüğü sürece sessiz ve döngüde oynar, ekrandan çıkınca durur
 function PfVideo({ src }) {
