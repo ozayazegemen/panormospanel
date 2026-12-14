@@ -7358,7 +7358,7 @@ function printPricingCatalog(packages, addons, asPdf) {
     <div class="intro">İşletmenizin sosyal medya hesaplarını profesyonel ekibimize emanet edin. İçerik üretiminden reklam yönetimine kadar tüm süreci sizin için yönetiyoruz.</div>
     <div class="pkgs">${pkgHTML}</div>
     ${addonHTML}
-    ${footerHTML(QUOTE_SETTINGS.list_footer_title, QUOTE_SETTINGS.list_footer_text)}
+    ${footerHTML(QUOTE_SETTINGS.list_footer_title, QUOTE_SETTINGS.list_footer_text, true)}
     <div class="terms">Belirtilen paket fiyatlarına %${QUOTE_SETTINGS.vat_rate} KDV eklenmiştir; toplam tutarlar KDV dahildir. · Reklam bütçeleri pakete dahil değildir. · Paketler ihtiyaca göre özelleştirilebilir.</div>
   </body></html>`;
   if (asPdf) { downloadPdfFromHTML(html, `Panormos-Fiyat-Listesi-${new Date().toISOString().slice(0,10)}.pdf`); return; }
