@@ -11,7 +11,7 @@ const crypto = require("crypto");
 
 const DEPO = "planlayici";          // iş durumu (ai/<is>/sonuc.json) ve planlayıcıdan üretilenler
 const MUSTERI_DEPO = "client-media"; // müşteri sayfasından üretilenler: müşterinin Medya'sına gider
-const ORANLAR = ["1:1", "4:5", "9:16", "16:9"];
+const ORANLAR = ["1:1", "3:4", "4:5", "9:16", "16:9"];
 
 function depoAyar() {
   const ADRES = (process.env.SUPABASE_URL || "").replace(/\/+$/, "");
@@ -178,7 +178,7 @@ async function geminiMetin(istem) {
 
 // ───────────── OpenAI ─────────────
 async function openaiGorsel({ istem, oran }) {
-  const boyut = oran === "16:9" ? "1536x1024" : oran === "1:1" ? "1024x1024" : "1024x1536"; // 4:5 ve 9:16 dikey
+  const boyut = oran === "16:9" ? "1536x1024" : oran === "1:1" ? "1024x1024" : "1024x1536"; // 3:4, 4:5 ve 9:16 dikey
   const r = await fetch("https://api.openai.com/v1/images/generations", {
     method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
     body: JSON.stringify({ model: process.env.OPENAI_GORSEL_MODEL || "gpt-image-1", prompt: istem, size: boyut, n: 1, quality: process.env.OPENAI_GORSEL_KALITE || "medium" }),

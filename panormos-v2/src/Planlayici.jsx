@@ -70,11 +70,12 @@ async function depoyaYukleIlerlemeli(depo, yol, dosya, ilerleme) {
 }
 // ── Görsel tasarlandığı gibi paylaşılır ──
 // Panel görseli kırpmaz, boşluk eklemez, küçültmez. Instagram yalnız JPEG (en çok 8 MB, sRGB) aldığı için PNG/WebP ve
-// geniş renk profilli dosyalar aynı ölçüde, aynı kadrajla JPEG'e çevrilir. Instagram'ın almadığı oran (4:5'ten uzun,
-// 1.91:1'den geniş) değiştirilmez; planlama durdurulup kullanıcıya söylenir.
+// geniş renk profilli dosyalar aynı ölçüde, aynı kadrajla JPEG'e çevrilir. Instagram'ın yeni dikey ölçüsü 3:4 (1080×1440)
+// 14.12.2026'dan beri olduğu gibi gönderilir. Meta'nın paylaşım belgesi o tarihte hâlâ 4:5–1.91:1 yazıyordu; Instagram 3:4'ü
+// reddederse hata planın üzerinde görünür (görsel yine değiştirilmez). 3:4'ten uzun ya da 1.91:1'den geniş oran planlanmaz.
 const IG_BOYUT = 8 * 1048576;
 const ORAN_PAYI = 0.01;
-const oranUygunMu = (o) => o >= 0.8 * (1 - ORAN_PAYI) && o <= 1.91 * (1 + ORAN_PAYI);
+const oranUygunMu = (o) => o >= 0.75 * (1 - ORAN_PAYI) && o <= 1.91 * (1 + ORAN_PAYI);
 const oranAyniMi = (a, b) => Math.abs(a - b) / b <= ORAN_PAYI;
 async function gorselAc(kaynak) {
   const adres = typeof kaynak === "string" ? kaynak : URL.createObjectURL(kaynak);
@@ -371,7 +372,7 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
     const o = olcuOf(d); if (d.tur !== "resim" || !o) return;
     const o0 = o.en / o.boy, no = tumDosyalar.length > 1 ? `${i + 1}. görsel` : "Görsel";
     if (form.icerik_turu === "story") { if (!oranAyniMi(o0, 9 / 16)) uyarilar.push(`${no} ${o.en}×${o.boy}, dikey 9:16 değil; Instagram hikâyede boşluk bırakabilir ya da kırpabilir. Tam ekran için 1080×1920 hazırlayın.`); return; }
-    if (!oranUygunMu(o0)) uyarilar.push(`${no} ${o.en}×${o.boy}. Instagram, panelden paylaşımda ${o0 < 0.8 ? "4:5'ten uzun" : "1.91:1'den geniş"} görseli kabul etmiyor; bu haliyle planlanamaz. Tasarımı ${o0 < 0.8 ? "1080×1350" : "1080×566"} olarak dışa aktarın ya da Instagram uygulamasından elle paylaşın.`);
+    if (!oranUygunMu(o0)) uyarilar.push(`${no} ${o.en}×${o.boy}. Instagram, panelden paylaşımda ${o0 < 0.75 ? "3:4'ten uzun" : "1.91:1'den geniş"} görseli kabul etmiyor; bu haliyle planlanamaz. Tasarımı ${o0 < 0.75 ? "1080×1440" : "1080×566"} olarak dışa aktarın ya da Instagram uygulamasından elle paylaşın.`);
     else if (i > 0 && kaydirmaOrani && !oranAyniMi(o0, kaydirmaOrani)) uyarilar.push(`${no} ${o.en}×${o.boy}, ilk dosyayla aynı oranda değil; Instagram bunu ilk dosyaya göre kendisi kırpar. Kırpılmaması için hepsini aynı ölçüde hazırlayın.`);
   });
   useEffect(() => {
@@ -427,7 +428,7 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
       }
       const resimNo = (kosul) => tumDosyalar.map((d, i) => d.tur === "resim" && oranlar[i] && kosul(oranlar[i], i) ? i + 1 : 0).filter(Boolean);
       const olmaz = resimNo(o => !oranUygunMu(o));
-      if (olmaz.length) return swalAlert(`${n > 1 ? `${olmaz.join(", ")}. görselin` : "Görselin"} oranını Instagram panelden paylaşımda kabul etmiyor. Tasarımınız değiştirilmesin diye planlanmadı. Dikey tasarımı 1080×1350 (4:5) olarak dışa aktarıp yeniden yükleyin.`);
+      if (olmaz.length) return swalAlert(`${n > 1 ? `${olmaz.join(", ")}. görselin` : "Görselin"} oranını Instagram panelden paylaşımda kabul etmiyor. Tasarımınız değiştirilmesin diye planlanmadı. Dikey tasarımı 1080×1440 (3:4) olarak dışa aktarıp yeniden yükleyin.`);
       const farkli = oranlar[0] ? resimNo((o, i) => i > 0 && !oranAyniMi(o, oranlar[0])) : [];
       if (farkli.length && !(await swalConfirm(`${farkli.join(", ")}. görsel ilk dosyayla aynı oranda değil; Instagram bunları ilk dosyaya göre kendisi kırpar. Yine de planlansın mı?`))) return;
     }
@@ -591,7 +592,7 @@ export function GorselStudyosu({ client, currentStaff, setClients }) {
   const [saglayici, setSaglayici] = useState("");
   const [konu, setKonu] = useState("");
   const [istem, setIstem] = useState("");
-  const [oran, setOran] = useState("4:5");
+  const [oran, setOran] = useState("3:4");
   const [sure, setSure] = useState(5);
   const [referanslar, setReferanslar] = useState([]); // [{ yol, depo, ad, onizleme }]
   const [yukleniyor, setYukleniyor] = useState(false);
@@ -770,7 +771,7 @@ export function GorselStudyosu({ client, currentStaff, setClients }) {
         <FormField label="İstem (modele giden ayrıntılı tarif; boş bırakılırsa konu kullanılır)"><Textarea value={istem} onChange={e => setIstem(e.target.value)} minHeight={90} placeholder="A cozy seaside breakfast table at golden hour, the uploaded logo placed subtly in the corner…" /></FormField>
         <FormField label="Oran">
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {[["1:1", "Kare 1:1"], ["4:5", "Post 4:5"], ["9:16", "Hikaye / Reels 9:16"], ["16:9", "Yatay 16:9"]].map(([k, l]) => <Btn key={k} variant={oran === k ? "primary" : "ghost"} onClick={() => setOran(k)}>{l}</Btn>)}
+            {[["1:1", "Kare 1:1"], ["3:4", "Post 3:4"], ["9:16", "Hikaye / Reels 9:16"], ["16:9", "Yatay 16:9"]].map(([k, l]) => <Btn key={k} variant={oran === k ? "primary" : "ghost"} onClick={() => setOran(k)}>{l}</Btn>)}
           </div>
         </FormField>
       </div>

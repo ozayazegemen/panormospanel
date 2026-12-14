@@ -49,6 +49,8 @@ async function graph(yol, { method = "GET", govde } = {}) {
   catch (e) { throw new Error(e.name === "AbortError" ? "Instagram zamanında yanıt vermedi." : "Instagram'a ulaşılamadı: " + e.message); }
   finally { clearTimeout(zaman); }
   const j = await r.json().catch(() => ({}));
+  // 36003: görsel oranı Instagram'ın paylaşım arayüzünde kabul edilmedi (ör. 3:4 henüz açılmadıysa)
+  if (j.error && (j.error.error_subcode === 2207009 || /aspect ratio|36003/i.test(JSON.stringify(j.error)))) throw new Error("Instagram bu görsel oranını panelden paylaşımda kabul etmedi (görsele dokunulmadı). Bu gönderiyi Instagram uygulamasından elle paylaşın.");
   if (!r.ok || j.error) throw new Error(j.error?.error_user_msg || j.error?.message || `Instagram yanıtı: ${r.status}`);
   return j;
 }
