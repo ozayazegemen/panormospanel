@@ -1,10 +1,10 @@
-// netlify/functions/sitemap.cjs — panormosmedya.com/sitemap.xml: Google'a ana sayfa, blog ve yayındaki blog yazılarını bildirir.
+// netlify/functions/sitemap.cjs — panormosmedya.com/sitemap.xml: Google'a ana sayfa, portfolyo, blog ve yayındaki blog yazılarını bildirir.
 // Herkese açık okuma anahtarıyla yalnızca yayındaki yazıların adresini ve tarihini okur.
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = require("../lib/auth.cjs");
 const SITE = "https://panormosmedya.com";
 
 exports.handler = async () => {
-  const adresler = [{ loc: SITE + "/" }, { loc: SITE + "/qr-menu" }, { loc: SITE + "/blog" }];
+  const adresler = [{ loc: SITE + "/" }, { loc: SITE + "/qr-menu" }, { loc: SITE + "/blog" }, { loc: SITE + "/portfolyo" }];
   try {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/blog_yazilari?yayinda=eq.true&select=slug,guncellenme&order=yayin_tarihi.desc`, {
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },

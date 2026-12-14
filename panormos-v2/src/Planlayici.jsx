@@ -43,7 +43,7 @@ const musteriHesaplari = (bag) => {
 // doğrudan depolama adresine XMLHttpRequest ile gönderilir; oturum anahtarı ve anon anahtar başlığa konur.
 const DEPO_ADRESI = "https://kmxhsyjtyukrxrzoowag.supabase.co";
 const DEPO_ANON = "sb_publishable_8FkJ2hortwsLn57lLZMEwQ_vS29JgwT";
-async function depoyaYukleIlerlemeli(depo, yol, dosya, ilerleme) {
+export async function depoyaYukleIlerlemeli(depo, yol, dosya, ilerleme) {
   const { data } = await supabase.auth.getSession();
   const token = data?.session?.access_token;
   if (!token) throw new Error("Oturum bulunamadı, sayfayı yenileyip tekrar giriş yapın.");

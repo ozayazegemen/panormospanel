@@ -308,6 +308,7 @@ export function SiteUst({ onEnter, onek = "" }) {
         <a href={`${onek}#lp-hizmetler`} onClick={kapat}>Hizmetler</a>
         <a href={`${onek}#lp-isler`} onClick={kapat}>İşlerimiz</a>
         <a href={`${onek}#lp-surec`} onClick={kapat}>Nasıl çalışırız</a>
+        <a href="/portfolyo" onClick={kapat}>Portfolyo</a>
         <a href="/qr-menu" onClick={kapat}>QR Menü</a>
         <a href="/blog" onClick={kapat}>Blog</a>
         <a href={`${onek}#lp-iletisim`} onClick={kapat}>İletişim</a>
@@ -331,6 +332,7 @@ export function SiteAlt({ onEnter, onek = "" }) {
             <a href={`${onek}#lp-hizmetler`}>Hizmetler</a>
             <a href={`${onek}#lp-isler`}>İşlerimiz</a>
             <a href={`${onek}#lp-surec`}>Nasıl çalışırız</a>
+            <a href="/portfolyo">Portfolyo</a>
             <a href="/qr-menu">QR Menü</a>
             <a href="/blog">Blog</a>
             <a href={`${onek}#lp-iletisim`}>İletişim</a>
@@ -487,7 +489,7 @@ export default function Site({ onEnter }) {
               </article>
             ))}
           </div>
-          <div className="is-cta belir"><a href="#lp-iletisim" className="dugme turuncu buyuk">Sıradaki iş senin markan olsun →</a></div>
+          <div className="is-cta belir"><a href="/portfolyo" className="dugme koyu buyuk">Tüm portfolyo →</a><a href="#lp-iletisim" className="dugme turuncu buyuk">Sıradaki iş senin markan olsun →</a></div>
         </div>
       </section>
 
@@ -675,6 +677,211 @@ export function BlogSayfasi({ Icerik }) {
     </div>
   );
 }
+
+// ── PORTFOLYO ──
+// panormosmedya.com/portfolyo: yaptığımız işler. Panelden eklenenler (portfolyo tablosu, yayındakiler) önce gelir;
+// ardından ana sayfadaki web ve yazılım işleri (ISLER) eklenir, böylece sayfa hiç boş kalmaz.
+// Soğuk Arama mesajlarındaki bağlantı bu sayfaya gider. Görseller kırpılmadan kendi oranında gösterilir.
+export const PORTFOLYO_KATEGORILER = ["Reels & Video", "Fotoğraf", "Sosyal Medya", "Drone", "Tasarım", "Reklam", "Web & Yazılım"];
+const PF_RENKLER = ["sari", "pembe", "mavi", "yesil", "turuncu", "mor"];
+const PF_WA = "https://wa.me/905364716012?text=";
+
+export function PortfolyoSayfasi() {
+  const girisYap = () => { window.location.href = "/#giris"; };
+  const [isler, setIsler] = useState(null);
+  const [kategori, setKategori] = useState("");
+  const [acik, setAcik] = useState(null);   // { is, sira }
+  const adresHazir = useRef(false);         // ?is= bağlantısı okunmadan adres değiştirilmez
+
+  useEffect(() => {
+    const html = document.documentElement, body = document.body, root = document.getElementById("root");
+    html.style.height = "auto"; html.style.overflow = "auto";
+    body.style.height = "auto"; body.style.overflow = "auto"; body.style.position = "static";
+    if (root) { root.style.height = "auto"; root.style.overflow = "visible"; }
+    window.scrollTo(0, 0);
+    document.title = "Portfolyo — Panormos Medya";
+    const sabitler = ISLER.map((p) => ({ id: "web-" + p.baslik, baslik: p.baslik, musteri: "", kategori: "Web & Yazılım", aciklama: p.metin, baglanti: p.adres, baglantiYazi: p.adresYazi, medya: [{ url: p.gorsel, tur: "resim" }] }));
+    supabase.from("portfolyo").select("id, baslik, musteri, kategori, aciklama, baglanti, medya").eq("yayinda", true).order("sira", { ascending: true }).order("created_at", { ascending: false })
+      .then(({ data }) => setIsler([...(data || []).filter((x) => x.medya?.length), ...sabitler]), () => setIsler(sabitler));
+  }, []);
+
+  // ?is=<id> ile gelen bağlantı o işi açık getirir
+  useEffect(() => {
+    if (!isler) return;
+    const id = new URLSearchParams(window.location.search).get("is");
+    const x = id && isler.find((i) => String(i.id) === id);
+    if (x) setAcik({ is: x, sira: 0 });
+    adresHazir.current = true;
+  }, [isler]);
+  useEffect(() => {
+    if (!adresHazir.current) return;
+    const u = new URL(window.location.href);
+    if (acik) u.searchParams.set("is", acik.is.id); else u.searchParams.delete("is");
+    window.history.replaceState(null, "", u.pathname + u.search);
+    document.body.style.overflow = acik ? "hidden" : "auto";
+    if (!acik) return;
+    const tus = (e) => {
+      if (e.key === "Escape") setAcik(null);
+      if (e.key === "ArrowRight") setAcik((a) => a && { ...a, sira: (a.sira + 1) % a.is.medya.length });
+      if (e.key === "ArrowLeft") setAcik((a) => a && { ...a, sira: (a.sira - 1 + a.is.medya.length) % a.is.medya.length });
+    };
+    window.addEventListener("keydown", tus);
+    return () => window.removeEventListener("keydown", tus);
+  }, [acik]);
+
+  const varOlanlar = PORTFOLYO_KATEGORILER.filter((k) => (isler || []).some((x) => x.kategori === k));
+  const gorunen = (isler || []).filter((x) => !kategori || x.kategori === kategori);
+  const renkOf = (x) => PF_RENKLER[Math.max(0, PORTFOLYO_KATEGORILER.indexOf(x.kategori)) % PF_RENKLER.length];
+  const m = acik && acik.is.medya[acik.sira];
+  const baglantiYazi = (x) => x.baglantiYazi ? `${x.baglantiYazi} →` : /instagram\.com/i.test(x.baglanti) ? "Instagram'da gör →" : "Bağlantıyı aç →";
+
+  return (
+    <div className="pm-site">
+      <style>{SITE_CSS + BLOG_SAYFA_CSS + PORTFOLYO_CSS}</style>
+      <SiteUst onEnter={girisYap} onek="/" />
+
+      <header className="blog-ust krem">
+        <div className="kap">
+          <div className="no">Portfolyo</div>
+          <h1 className="dev koyu-yazi"><span className="dolu">İŞLERİMİZ</span><span className="cizgi">KONUŞSUN.</span></h1>
+          <p className="blog-giris">Çektiğimiz reels'ler ve fotoğraflar, hazırladığımız tasarımlar, yönettiğimiz hesaplar ve geliştirdiğimiz yazılımlar. Bir işe dokun, yakından bak.</p>
+        </div>
+      </header>
+
+      <section className="bolum beyaz pf-bolum">
+        <div className="kap">
+          {isler === null ? <p className="blog-bilgi">Yükleniyor…</p> : (
+            <>
+              {varOlanlar.length > 1 && (
+                <div className="pf-filtre" role="group" aria-label="Kategori">
+                  <button type="button" className={kategori ? "" : "secili"} onClick={() => setKategori("")}>Hepsi<small>{isler.length}</small></button>
+                  {varOlanlar.map((k) => <button key={k} type="button" className={kategori === k ? "secili" : ""} onClick={() => setKategori(k)}>{k}<small>{isler.filter((x) => x.kategori === k).length}</small></button>)}
+                </div>
+              )}
+              <div className="pf-izgara">
+                {gorunen.map((x) => {
+                  const k = x.medya[0];
+                  return (
+                    <button key={x.id} type="button" className={`pf-kart ${renkOf(x)}`} onClick={() => setAcik({ is: x, sira: 0 })} aria-label={`${x.baslik} işini aç`}>
+                      <div className="pf-medya">
+                        {k.tur === "video" ? <video src={k.url + "#t=0.1"} muted playsInline preload="metadata" /> : <img src={k.url} alt={x.baslik} loading="lazy" />}
+                        {(k.tur === "video" || x.medya.length > 1) && <span className="pf-rozet">{k.tur === "video" ? "▶ Video" : `+${x.medya.length - 1}`}</span>}
+                      </div>
+                      <div className="pf-metin">
+                        <span className="pf-kat">{x.kategori}</span>
+                        <h3>{x.baslik}</h3>
+                        {x.musteri && <p>{x.musteri}</p>}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+
+      <section className="bolum krem pf-son">
+        <div className="kap dar">
+          <div className="yazi-cta">
+            <h3>Sıradaki iş senin markan olsun</h3>
+            <p>Ücretsiz tanışma görüşmesi için yaz ya da ara; işletmene uygun çekim ve paylaşım planını birlikte çıkaralım.</p>
+            <div className="ilet-dugmeler">
+              <a href={PF_WA + encodeURIComponent("Merhaba, portfolyonuzu inceledim. Görüşmek isterim.")} target="_blank" rel="noopener" className="dugme beyaz-d buyuk">{wa} WhatsApp</a>
+              <a href="/#lp-iletisim" className="dugme koyu buyuk">İletişim bilgileri →</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <SiteAlt onEnter={girisYap} onek="/" />
+      <a href="https://wa.me/905364716012" target="_blank" rel="noopener" className="wa-sabit" aria-label="WhatsApp'tan yaz">{wa}</a>
+
+      {acik && (
+        <div className="pf-perde" onMouseDown={(e) => { if (e.target === e.currentTarget) setAcik(null); }}>
+          <div className="pf-pencere" role="dialog" aria-modal="true" aria-label={acik.is.baslik}>
+            <button type="button" className="pf-kapat" onClick={() => setAcik(null)} aria-label="Kapat">✕</button>
+            <div className="pf-sahne">
+              {m.tur === "video" ? <video key={m.url} src={m.url} controls autoPlay playsInline /> : <img key={m.url} src={m.url} alt={acik.is.baslik} />}
+              {acik.is.medya.length > 1 && (
+                <>
+                  <button type="button" className="pf-ok sol" aria-label="Önceki" onClick={() => setAcik((a) => ({ ...a, sira: (a.sira - 1 + a.is.medya.length) % a.is.medya.length }))}>‹</button>
+                  <button type="button" className="pf-ok sag" aria-label="Sonraki" onClick={() => setAcik((a) => ({ ...a, sira: (a.sira + 1) % a.is.medya.length }))}>›</button>
+                  <div className="pf-noktalar">{acik.is.medya.map((_, i) => <span key={i} className={i === acik.sira ? "aktif" : ""} />)}</div>
+                </>
+              )}
+            </div>
+            <div className="pf-bilgi">
+              <span className={`pf-kat ${renkOf(acik.is)}`}>{acik.is.kategori}</span>
+              <h2>{acik.is.baslik}</h2>
+              {acik.is.musteri && <div className="pf-musteri">{acik.is.musteri}</div>}
+              {acik.is.aciklama && <p className="pf-aciklama">{acik.is.aciklama}</p>}
+              <div className="pf-dugmeler">
+                {acik.is.baglanti && <a href={acik.is.baglanti} target="_blank" rel="noopener" className="dugme koyu">{baglantiYazi(acik.is)}</a>}
+                <a href={PF_WA + encodeURIComponent(`Merhaba, portfolyonuzdaki "${acik.is.baslik}" işini gördüm. Benzerini işletmem için konuşmak isterim.`)} target="_blank" rel="noopener" className="dugme pembe">{wa} Benzerini istiyorum</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const PORTFOLYO_CSS = `
+.pm-site .pf-bolum{padding-top:70px}
+.pm-site .pf-filtre{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:44px}
+.pm-site .pf-filtre button{font-family:'Unbounded',sans-serif;font-weight:700;font-size:13px;padding:10px 16px;border-radius:100px;border:2px solid var(--murekkep);background:#fff;color:var(--murekkep);cursor:pointer;box-shadow:3px 3px 0 var(--murekkep);transition:transform .15s,box-shadow .15s,background .15s}
+.pm-site .pf-filtre button:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 var(--murekkep)}
+.pm-site .pf-filtre button.secili{background:var(--sari)}
+.pm-site .pf-filtre small{font-family:'Manrope',sans-serif;font-weight:800;font-size:12px;opacity:.55;margin-left:7px}
+.pm-site .pf-izgara{columns:3 280px;column-gap:24px}
+.pm-site .pf-kart{display:block;width:100%;break-inside:avoid;margin:0 0 24px;padding:0;text-align:left;font:inherit;color:inherit;cursor:pointer;border-radius:26px;overflow:hidden;border:3px solid var(--murekkep);background:#fff;box-shadow:6px 6px 0 var(--murekkep);transition:transform .25s,box-shadow .25s}
+.pm-site .pf-kart:hover{transform:translate(-3px,-3px);box-shadow:10px 10px 0 var(--murekkep)}
+.pm-site .pf-medya{position:relative;background:var(--murekkep);border-bottom:3px solid var(--murekkep)}
+.pm-site .pf-medya img,.pm-site .pf-medya video{display:block;width:100%;height:auto}
+.pm-site .pf-rozet{position:absolute;top:12px;right:12px;font-weight:800;font-size:12px;padding:5px 11px;border-radius:100px;background:#fff;border:2px solid var(--murekkep)}
+.pm-site .pf-metin{padding:18px 20px 20px}
+.pm-site .pf-kat{display:inline-block;align-self:flex-start;font-weight:800;font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;padding:5px 11px;border-radius:100px;border:2px solid var(--murekkep);background:var(--sari);color:var(--murekkep)}
+.pm-site .pembe .pf-kat,.pm-site .pf-kat.pembe{background:var(--pembe);color:#fff}
+.pm-site .mavi .pf-kat,.pm-site .pf-kat.mavi{background:var(--mavi);color:#fff}
+.pm-site .yesil .pf-kat,.pm-site .pf-kat.yesil{background:var(--yesil)}
+.pm-site .turuncu .pf-kat,.pm-site .pf-kat.turuncu{background:var(--turuncu);color:#fff}
+.pm-site .mor .pf-kat,.pm-site .pf-kat.mor{background:var(--mor);color:#fff}
+.pm-site .pf-metin h3{font-family:'Unbounded',sans-serif;font-weight:800;font-size:19px;line-height:1.2;margin:10px 0 4px;letter-spacing:-.02em}
+.pm-site .pf-metin p{font-weight:700;font-size:14px;color:var(--gri)}
+.pm-site .pf-son{padding:90px 0}
+.pm-site .pf-perde{position:fixed;inset:0;z-index:200;background:rgba(14,14,20,.88);display:flex;align-items:center;justify-content:center;padding:24px;backdrop-filter:blur(4px)}
+.pm-site .pf-pencere{position:relative;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,1fr);width:min(1180px,100%);max-height:calc(100vh - 48px);background:var(--krem);border:3px solid var(--murekkep);border-radius:28px;box-shadow:10px 10px 0 var(--pembe);overflow:hidden}
+.pm-site .pf-sahne{position:relative;background:var(--murekkep);display:flex;align-items:center;justify-content:center;min-height:300px}
+.pm-site .pf-sahne img,.pm-site .pf-sahne video{display:block;max-width:100%;max-height:calc(100vh - 54px);object-fit:contain}
+.pm-site .pf-ok{position:absolute;top:50%;transform:translateY(-50%);width:46px;height:46px;border-radius:50%;border:2px solid var(--murekkep);background:#fff;color:var(--murekkep);font-weight:900;font-size:24px;line-height:1;cursor:pointer;box-shadow:3px 3px 0 var(--murekkep)}
+.pm-site .pf-ok.sol{left:14px}.pm-site .pf-ok.sag{right:14px}
+.pm-site .pf-noktalar{position:absolute;left:0;right:0;bottom:14px;display:flex;justify-content:center;gap:7px;pointer-events:none}
+.pm-site .pf-noktalar span{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.4)}
+.pm-site .pf-noktalar span.aktif{background:#fff}
+.pm-site .pf-bilgi{padding:40px 30px 30px;overflow-y:auto;display:flex;flex-direction:column;gap:14px}
+.pm-site .pf-bilgi h2{font-family:'Unbounded',sans-serif;font-weight:900;font-size:clamp(24px,2.6vw,34px);line-height:1.08;letter-spacing:-.03em}
+.pm-site .pf-musteri{font-weight:800;color:var(--pembe)}
+.pm-site .pf-aciklama{font-size:16px;line-height:1.7;color:#2a2a34;white-space:pre-line}
+.pm-site .pf-dugmeler{display:flex;flex-direction:column;gap:10px;margin-top:auto;padding-top:10px}
+.pm-site .pf-kapat{position:absolute;top:14px;right:14px;z-index:2;width:42px;height:42px;border-radius:50%;border:2px solid var(--murekkep);background:var(--sari);color:var(--murekkep);font-weight:900;font-size:16px;cursor:pointer}
+@media (max-width:860px){
+  .pm-site .pf-perde{padding:12px;align-items:flex-start;overflow-y:auto}
+  .pm-site .pf-pencere{grid-template-columns:minmax(0,1fr);width:100%;max-height:none;box-shadow:6px 6px 0 var(--pembe)}
+  .pm-site .pf-sahne img,.pm-site .pf-sahne video{max-height:64vh}
+  .pm-site .pf-bilgi{padding:24px 20px}
+}
+@media (max-width:640px){
+  .pm-site .pf-izgara{columns:2 140px;column-gap:14px}
+  .pm-site .pf-kart{margin-bottom:14px;border-radius:18px;box-shadow:4px 4px 0 var(--murekkep)}
+  .pm-site .pf-metin{padding:12px 12px 14px}
+  .pm-site .pf-metin h3{font-size:14.5px}
+  .pm-site .pf-kat{font-size:9.5px;padding:4px 8px}
+  .pm-site .pf-filtre{gap:8px;margin-bottom:28px}
+  .pm-site .pf-filtre button{font-size:11.5px;padding:8px 12px}
+}
+`;
 
 // panormosmedya.com/qr-menu: QR menü ürününün satış sayfası. Demolar canlı menünün kendisi (iframe), yanında telefonla okutulacak QR kod.
 const QR_DEMOLAR = [
@@ -1118,7 +1325,7 @@ const SITE_CSS = `
 .pm-site .is li{font-weight:700;font-size:15px;display:flex;gap:10px;align-items:flex-start}
 .pm-site .is li::before{content:"";flex:0 0 12px;height:12px;margin-top:6px;border-radius:4px;transform:rotate(45deg)}
 .pm-site .is.zumrut li::before{background:#0E3B2F}.pm-site .is.mavi li::before{background:var(--mavi)}.pm-site .is.sari li::before{background:#e8b400}.pm-site .is.pembe li::before{background:var(--pembe)}
-.pm-site .is-cta{margin-top:80px;text-align:center}
+.pm-site .is-cta{margin-top:80px;display:flex;flex-wrap:wrap;gap:14px;justify-content:center}
 .pm-site .is-demolar{display:flex;flex-wrap:wrap;gap:8px;margin:-6px 0 24px}
 .pm-site .is-demolar span{flex-basis:100%;font-weight:800;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#3a3a46}
 .pm-site .is-demolar a{font-weight:700;font-size:14px;padding:8px 14px;border-radius:100px;border:2px solid var(--murekkep);background:#efe3c8;color:var(--murekkep);transition:transform .2s,box-shadow .2s}

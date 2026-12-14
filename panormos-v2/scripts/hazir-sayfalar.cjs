@@ -144,6 +144,19 @@ ${altBilgi}`,
 ${altBilgi}`,
   }));
 
+  // Portfolyo: panelden eklenen yayındaki işler + ana sayfadaki web ve yazılım işleri
+  const pfIsler = await supabaseOku("portfolyo?yayinda=eq.true&select=id,baslik,musteri,kategori,aciklama,kapak&order=sira.asc").catch(() => []);
+  dene("portfolyo", () => sayfaYaz(sablon, {
+    yol: "/portfolyo",
+    baslik: "Portfolyo — Panormos Medya",
+    aciklama: "Panormos Medya'nın yaptığı işler: reels ve tanıtım videoları, ürün ve mekân fotoğrafları, drone çekimleri, sosyal medya tasarımları, web siteleri ve yazılımlar.",
+    resim: (pfIsler.find((x) => x.kapak && !/\.(mp4|mov|webm)$/i.test(x.kapak)) || {}).kapak || `${SITE}/isler/emlakpanelim.jpg`,
+    veri: [{ "@context": "https://schema.org", "@type": "CollectionPage", name: "Panormos Medya Portfolyo", url: `${SITE}/portfolyo`, publisher: { "@id": `${SITE}/#isletme`, name: "Panormos Medya" } }],
+    govde: `<header><h1>Panormos Medya Portfolyo</h1><p>Çektiğimiz reels'ler ve fotoğraflar, hazırladığımız tasarımlar, yönettiğimiz hesaplar ve geliştirdiğimiz yazılımlar.</p></header>
+<ul>${pfIsler.map((x) => `<li><strong>${kac(x.baslik)}</strong>${x.musteri ? ` (${kac(x.musteri)})` : ""} — ${kac(x.kategori)}${x.aciklama ? `: ${kac(kisalt(x.aciklama, 200))}` : ""}</li>`).join("")}${ISLER.map((p) => `<li><strong>${kac(p.baslik)}</strong> — Web & Yazılım: ${kac(p.metin)}</li>`).join("")}</ul>
+${altBilgi}`,
+  }));
+
   // Blog: liste ve her yazı
   const yazilar = await supabaseOku("blog_yazilari?yayinda=eq.true&select=slug,baslik,ozet,kategori,kapak,icerik,yayin_tarihi,guncellenme&order=yayin_tarihi.desc").catch(() => []);
   dene("blog", () => sayfaYaz(sablon, {

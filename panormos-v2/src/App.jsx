@@ -1,4 +1,5 @@
-import Site, { BlogSayfasi, QrMenuSayfasi } from "./Site.jsx";
+import Site, { BlogSayfasi, QrMenuSayfasi, PortfolyoSayfasi } from "./Site.jsx";
+import PortfolyoPage from "./Portfolyo.jsx";
 import QrMenu from "./QrMenu.jsx";
 import QrMenuPage from "./QrMenuPanel.jsx";
 import Kartvizit from "./Kartvizit.jsx";
@@ -6838,7 +6839,7 @@ function canAccessPage(id, perms) {
   if (id === 'reports') return perms.reports;
   if (id === 'accounting') return perms.accounting;
   if (id === 'mail') return perms.mail;
-  if (id === 'yearly' || id === 'emlakpanelim' || id === 'blog' || id === 'haber266' || id === 'veteriner') return perms.isAdmin;
+  if (id === 'yearly' || id === 'emlakpanelim' || id === 'blog' || id === 'portfolyo' || id === 'haber266' || id === 'veteriner') return perms.isAdmin;
   return true;
 }
 
@@ -6861,6 +6862,7 @@ const NAV=[
   {id:"messages",label:"Mesajlar",icon:"💬"},
   {id:"mail",label:"E-posta",icon:"📧"},
   {id:"blog",label:"Blog",icon:"✍️"},
+  {id:"portfolyo",label:"Portfolyo",icon:"🎬"},
   {id:"haber266",label:"266 Haber Masası",icon:"📰"},
   {id:"veteriner",label:"Veteriner Market",icon:"🐾"},
   {id:"qrmenu",label:"QR Menü",icon:"🍽️"},
@@ -6876,7 +6878,7 @@ const NAV=[
 const NAV_GROUPS = [
   { label: "", ids: ["dashboard"] },
   { label: "İş Takibi", ids: ["clients", "leads", "gorusmeler", "calendar", "shoots", "tasks", "notlar", "planlayici", "reklamlar", "ideas"] },
-  { label: "İçerik ve İletişim", ids: ["messages", "mail", "blog"] },
+  { label: "İçerik ve İletişim", ids: ["messages", "mail", "blog", "portfolyo"] },
   { label: "Ürünlerimiz", ids: ["qrmenu", "kartvizit", "haber266", "veteriner", "emlakpanelim"] },
   { label: "Finans", ids: ["pricing", "accounting", "yearly"] },
   { label: "Yönetim", ids: ["inventory", "staff"] },
@@ -6902,6 +6904,7 @@ const NAV_ICON_PATHS = {
   messages: <path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-9l-5 4v-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" />,
   mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></>,
   blog: <path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4M12 20h8" />,
+  portfolyo: <><rect x="3" y="3" width="7.5" height="9" rx="1.5" /><rect x="13.5" y="3" width="7.5" height="5.5" rx="1.5" /><rect x="3" y="15" width="7.5" height="6" rx="1.5" /><rect x="13.5" y="11.5" width="7.5" height="9.5" rx="1.5" /></>,
   veteriner: <><circle cx="5.5" cy="9" r="2"/><circle cx="9.5" cy="5.2" r="2"/><circle cx="14.5" cy="5.2" r="2"/><circle cx="18.5" cy="9" r="2"/><path d="M12 11c-3 0-6 4.3-6 6.7 0 1.6 1.3 2.5 2.9 2.5 1.3 0 2-.8 3.1-.8s1.8.8 3.1.8c1.6 0 2.9-.9 2.9-2.5 0-2.4-3-6.7-6-6.7z"/></>,
   haber266: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 8h10M7 12h4M7 16h4M14 12h3v4h-3z" /></>,
   qrmenu: <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2M14 18v2h2M18 18h2v2" />,
@@ -8467,8 +8470,9 @@ function LeadsPage({ refreshData, currentStaff }) {
   const waDefault = (l) => {
     const ad = l.contact_name ? " " + l.contact_name : "";
     const isler = "Reels ve tanıtım filmi çekimi, drone çekimi, ürün ve mekân fotoğrafları, grafik tasarım, düzenli paylaşım planlaması ve reklam yönetimi gibi işlerin hepsini tek elden yürütüyoruz.";
-    if (daha(l)) return `Merhaba${ad}, size Panormos Medya'dan tekrar ulaşıyorum. Geçenlerde yazmıştım, yoğunlukta gözden kaçmış olabilir.\n\n${isler}\n\nSizin de müsaitlik durumunuza göre görüşüp tanışmak isteriz. Şu an düşünmüyorsanız hiç sorun değil. İyi çalışmalar dilerim.`;
-    return `Merhaba${ad}, size Panormos Medya'dan ulaşıyorum.\n\nSosyal medya hesabınızı, yaptığımız çekimler ve planlamalarla daha ileri seviyeye taşıyarak daha fazla görünür hale getirebiliriz. ${isler}\n\nSizin de müsaitlik durumunuza göre görüşüp tanışmak isteriz. Size uygun bir gün ve saat yazarsanız ziyaretinize gelebiliriz. İyi çalışmalar dilerim.`;
+    const portfolyo = "Yaptığımız işlere buradan göz atabilirsiniz: https://panormosmedya.com/portfolyo";
+    if (daha(l)) return `Merhaba${ad}, size Panormos Medya'dan tekrar ulaşıyorum. Geçenlerde yazmıştım, yoğunlukta gözden kaçmış olabilir.\n\n${isler}\n\n${portfolyo}\n\nSizin de müsaitlik durumunuza göre görüşüp tanışmak isteriz. Şu an düşünmüyorsanız hiç sorun değil. İyi çalışmalar dilerim.`;
+    return `Merhaba${ad}, size Panormos Medya'dan ulaşıyorum.\n\nSosyal medya hesabınızı, yaptığımız çekimler ve planlamalarla daha ileri seviyeye taşıyarak daha fazla görünür hale getirebiliriz. ${isler}\n\n${portfolyo}\n\nSizin de müsaitlik durumunuza göre görüşüp tanışmak isteriz. Size uygun bir gün ve saat yazarsanız ziyaretinize gelebiliriz. İyi çalışmalar dilerim.`;
   };
   // Instagram adı kayıtlı değilse işletmenin web sitesindeki bağlantıdan bulunup kutuya yazılır
   const mesajAc = async (l, kanal) => {
@@ -12835,7 +12839,7 @@ function YearlyBackupPage({ clients, staff, tasks, perms }) {
   const backupAll = async () => {
     setBacking(true);
     try {
-      const tables = ['clients', 'staff', 'tasks', 'leads', 'ideas', 'posts', 'media', 'shoots', 'notlar', 'publishes', 'social_reports', 'inventory', 'pricing_packages', 'pricing_addons', 'pricing_quotes', 'panel_settings', 'blog_yazilari', 'client_payments', 'client_invoices', 'invoices', 'piece_jobs', 'company_incomes', 'company_expenses', 'accounting_entries', 'accounting_documents', 'staff_leave', 'bank_accounts', 'bank_transactions', 'client_finance', 'conversations', 'conversation_members', 'staff_messages', 'messages', 'sent_mails', 'fin_kalemler', 'fin_cariler', 'fin_gider_faturalari', 'fin_odeme_plani', 'fin_tekrarlanan', 'fin_transferler', 'fin_borclandirma'];
+      const tables = ['clients', 'staff', 'tasks', 'leads', 'ideas', 'posts', 'media', 'shoots', 'notlar', 'portfolyo', 'publishes', 'social_reports', 'inventory', 'pricing_packages', 'pricing_addons', 'pricing_quotes', 'panel_settings', 'blog_yazilari', 'client_payments', 'client_invoices', 'invoices', 'piece_jobs', 'company_incomes', 'company_expenses', 'accounting_entries', 'accounting_documents', 'staff_leave', 'bank_accounts', 'bank_transactions', 'client_finance', 'conversations', 'conversation_members', 'staff_messages', 'messages', 'sent_mails', 'fin_kalemler', 'fin_cariler', 'fin_gider_faturalari', 'fin_odeme_plani', 'fin_tekrarlanan', 'fin_transferler', 'fin_borclandirma'];
       const backup = { exportedAt: new Date().toISOString(), tables: {} };
       for (const t of tables) {
         // Tek istekte en çok 1000 satır gelir; tablonun tamamını sayfa sayfa al
@@ -15137,7 +15141,7 @@ export default function App() {
 
   useEffect(() => {
     // Herkese açık sayfalarda (QR menü, blog) adrese panel sayfası eklenmesin
-    if (/^\/(m|k|blog|qr-menu|vet-giris|vet-panel)(\/|$)/.test(window.location.pathname)) return;
+    if (/^\/(m|k|blog|portfolyo|qr-menu|vet-giris|vet-panel)(\/|$)/.test(window.location.pathname)) return;
     localStorage.setItem('currentPage', page);
     if (window.location.hash.replace('#', '') !== page) {
       window.location.hash = page;
@@ -15345,6 +15349,7 @@ export default function App() {
   // Sitedeki blog: giriş durumundan bağımsız, herkese açık
   if (/^\/blog(\/|$)/.test(window.location.pathname)) return <BlogSayfasi Icerik={BlogIcerik} />;
   if (/^\/qr-menu\/?$/.test(window.location.pathname)) return <QrMenuSayfasi />;
+  if (/^\/portfolyo\/?$/.test(window.location.pathname)) return <PortfolyoSayfasi />;
   if (authLoading) return <div style={{display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",background:T.bg,color:T.textMuted}}>Yükleniyor...</div>;
   if (!session) {
     if (showLogin) return <Login onLogin={() => {}} />;
@@ -15484,6 +15489,7 @@ export default function App() {
         {page==="staff"&&<StaffPage staff={staff} setStaff={setStaff} allStaff={allStaff} perms={perms}/>}
         {page==="emlakpanelim"&&<EmlakPanelimPage/>}
         {page==="blog"&&<BlogPage/>}
+        {page==="portfolyo"&&<PortfolyoPage/>}
         {page==="haber266"&&<Haber266Page perms={perms} currentStaff={currentStaff}/>}
         {page==="veteriner"&&<VeterinerPage/>}
         {page==="qrmenu"&&<QrMenuPage clients={allClients||clients}/>}
