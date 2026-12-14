@@ -153,7 +153,7 @@ ${altBilgi}`,
     resim: (pfIsler.find((x) => x.kapak && !/\.(mp4|mov|webm)$/i.test(x.kapak)) || {}).kapak || `${SITE}/isler/emlakpanelim.jpg`,
     veri: [{ "@context": "https://schema.org", "@type": "CollectionPage", name: "Panormos Medya Portfolyo", url: `${SITE}/portfolyo`, publisher: { "@id": `${SITE}/#isletme`, name: "Panormos Medya" } }],
     govde: `<header><h1>Panormos Medya Portfolyo</h1><p>Çektiğimiz reels'ler ve fotoğraflar, hazırladığımız tasarımlar, yönettiğimiz hesaplar ve geliştirdiğimiz yazılımlar.</p></header>
-<ul>${pfIsler.map((x) => `<li><strong>${kac(x.baslik)}</strong>${x.musteri ? ` (${kac(x.musteri)})` : ""} — ${kac(x.kategori)}${x.aciklama ? `: ${kac(kisalt(x.aciklama, 200))}` : ""}</li>`).join("")}${ISLER.map((p) => `<li><strong>${kac(p.baslik)}</strong> — Web & Yazılım: ${kac(p.metin)}</li>`).join("")}</ul>
+<ul>${pfIsler.map((x) => `<li><strong>${kac(x.baslik)}</strong>${x.musteri ? ` (${kac(x.musteri)})` : ""} — ${kac(x.kategori)}${x.aciklama ? `: ${kac(kisalt(x.aciklama, 200))}` : ""}</li>`).join("")}${ISLER.filter((p) => ["Emlak Panelim", "Edin Peynir", "Ayaz Gayrimenkul"].includes(p.baslik)).map((p) => `<li><strong>${kac(p.baslik)}</strong> — Web & Yazılım: ${kac(p.metin)}</li>`).join("")}</ul>
 ${altBilgi}`,
   }));
 

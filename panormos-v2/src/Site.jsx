@@ -684,6 +684,20 @@ export function BlogSayfasi({ Icerik }) {
 // Soğuk Arama mesajlarındaki bağlantı bu sayfaya gider. Görseller kırpılmadan kendi oranında gösterilir.
 export const PORTFOLYO_KATEGORILER = ["Reels & Video", "Fotoğraf", "Sosyal Medya", "Drone", "Tasarım", "Reklam", "Web & Yazılım"];
 const PF_RENKLER = ["sari", "pembe", "mavi", "yesil", "turuncu", "mor"];
+// Ana sayfadaki web işlerinden portfolyoda görünenler
+const PF_WEB_ISLER = ["Emlak Panelim", "Edin Peynir", "Ayaz Gayrimenkul"];
+
+// Duvardaki video: ekranda göründüğü sürece sessiz ve döngüde oynar, ekrandan çıkınca durur
+function PfVideo({ src }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const v = ref.current; if (!v || !("IntersectionObserver" in window)) return;
+    const g = new IntersectionObserver(([e]) => { if (e.isIntersecting) v.play().catch(() => {}); else v.pause(); }, { threshold: 0.35 });
+    g.observe(v);
+    return () => g.disconnect();
+  }, [src]);
+  return <video ref={ref} src={src + "#t=0.1"} muted loop playsInline preload="metadata" />;
+}
 const PF_WA = "https://wa.me/905364716012?text=";
 
 export function PortfolyoSayfasi() {
@@ -700,7 +714,7 @@ export function PortfolyoSayfasi() {
     if (root) { root.style.height = "auto"; root.style.overflow = "visible"; }
     window.scrollTo(0, 0);
     document.title = "Portfolyo — Panormos Medya";
-    const sabitler = ISLER.map((p) => ({ id: "web-" + p.baslik, baslik: p.baslik, musteri: "", kategori: "Web & Yazılım", aciklama: p.metin, baglanti: p.adres, baglantiYazi: p.adresYazi, medya: [{ url: p.gorsel, tur: "resim" }] }));
+    const sabitler = ISLER.filter((p) => PF_WEB_ISLER.includes(p.baslik)).map((p) => ({ id: "web-" + p.baslik, baslik: p.baslik, musteri: "", kategori: "Web & Yazılım", aciklama: p.metin, baglanti: p.adres, baglantiYazi: p.adresYazi, medya: [{ url: p.gorsel, tur: "resim" }] }));
     supabase.from("portfolyo").select("id, baslik, musteri, kategori, aciklama, baglanti, medya").eq("yayinda", true).order("sira", { ascending: true }).order("created_at", { ascending: false })
       .then(({ data }) => setIsler([...(data || []).filter((x) => x.medya?.length), ...sabitler]), () => setIsler(sabitler));
   }, []);
@@ -762,16 +776,10 @@ export function PortfolyoSayfasi() {
                 {gorunen.map((x) => {
                   const k = x.medya[0];
                   return (
-                    <button key={x.id} type="button" className={`pf-kart ${renkOf(x)}`} onClick={() => setAcik({ is: x, sira: 0 })} aria-label={`${x.baslik} işini aç`}>
-                      <div className="pf-medya">
-                        {k.tur === "video" ? <video src={k.url + "#t=0.1"} muted playsInline preload="metadata" /> : <img src={k.url} alt={x.baslik} loading="lazy" />}
-                        {(k.tur === "video" || x.medya.length > 1) && <span className="pf-rozet">{k.tur === "video" ? "▶ Video" : `+${x.medya.length - 1}`}</span>}
-                      </div>
-                      <div className="pf-metin">
-                        <span className="pf-kat">{x.kategori}</span>
-                        <h3>{x.baslik}</h3>
-                        {x.musteri && <p>{x.musteri}</p>}
-                      </div>
+                    <button key={x.id} type="button" className="pf-kart" onClick={() => setAcik({ is: x, sira: 0 })} aria-label={`${x.baslik} işini aç`}>
+                      {k.tur === "video" ? <PfVideo src={k.url} /> : <img src={k.url} alt={x.baslik} loading="lazy" />}
+                      {(k.tur === "video" || x.medya.length > 1) && <span className="pf-rozet">{k.tur === "video" ? "▶" : `+${x.medya.length - 1}`}</span>}
+                      <span className="pf-ust"><b>{x.baslik}</b><small>{[x.kategori, x.musteri].filter(Boolean).join(" · ")}</small></span>
                     </button>
                   );
                 })}
@@ -835,21 +843,23 @@ const PORTFOLYO_CSS = `
 .pm-site .pf-filtre button:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 var(--murekkep)}
 .pm-site .pf-filtre button.secili{background:var(--sari)}
 .pm-site .pf-filtre small{font-family:'Manrope',sans-serif;font-weight:800;font-size:12px;opacity:.55;margin-left:7px}
-.pm-site .pf-izgara{columns:3 280px;column-gap:24px}
-.pm-site .pf-kart{display:block;width:100%;break-inside:avoid;margin:0 0 24px;padding:0;text-align:left;font:inherit;color:inherit;cursor:pointer;border-radius:26px;overflow:hidden;border:3px solid var(--murekkep);background:#fff;box-shadow:6px 6px 0 var(--murekkep);transition:transform .25s,box-shadow .25s}
-.pm-site .pf-kart:hover{transform:translate(-3px,-3px);box-shadow:10px 10px 0 var(--murekkep)}
-.pm-site .pf-medya{position:relative;background:var(--murekkep);border-bottom:3px solid var(--murekkep)}
-.pm-site .pf-medya img,.pm-site .pf-medya video{display:block;width:100%;height:auto}
-.pm-site .pf-rozet{position:absolute;top:12px;right:12px;font-weight:800;font-size:12px;padding:5px 11px;border-radius:100px;background:#fff;border:2px solid var(--murekkep)}
-.pm-site .pf-metin{padding:18px 20px 20px}
+.pm-site .pf-izgara{columns:4 230px;column-gap:14px}
+.pm-site .pf-kart{position:relative;display:block;width:100%;break-inside:avoid;margin:0 0 14px;padding:0;border:0;border-radius:18px;overflow:hidden;background:var(--murekkep);cursor:pointer;font:inherit;color:inherit;text-align:left}
+.pm-site .pf-kart img,.pm-site .pf-kart video{display:block;width:100%;height:auto;transition:transform .5s cubic-bezier(.2,.8,.2,1)}
+.pm-site .pf-kart:hover img,.pm-site .pf-kart:hover video{transform:scale(1.04)}
+.pm-site .pf-kart:focus-visible{outline:4px solid var(--pembe);outline-offset:3px}
+.pm-site .pf-rozet{position:absolute;top:10px;right:10px;min-width:30px;height:30px;padding:0 9px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;border-radius:100px;background:rgba(14,14,20,.6);color:#fff;backdrop-filter:blur(4px)}
+.pm-site .pf-ust{position:absolute;left:0;right:0;bottom:0;padding:44px 16px 14px;display:flex;flex-direction:column;gap:3px;color:#fff;background:linear-gradient(transparent,rgba(14,14,20,.85));opacity:0;transform:translateY(8px);transition:opacity .25s,transform .25s}
+.pm-site .pf-kart:hover .pf-ust,.pm-site .pf-kart:focus-visible .pf-ust{opacity:1;transform:none}
+.pm-site .pf-ust b{font-family:'Unbounded',sans-serif;font-weight:800;font-size:15px;line-height:1.2;letter-spacing:-.01em}
+.pm-site .pf-ust small{font-weight:700;font-size:12.5px;opacity:.8}
+@media (hover:none){.pm-site .pf-ust{opacity:1;transform:none;padding:34px 12px 10px}.pm-site .pf-ust b{font-size:13px}.pm-site .pf-ust small{font-size:11px}}
 .pm-site .pf-kat{display:inline-block;align-self:flex-start;font-weight:800;font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;padding:5px 11px;border-radius:100px;border:2px solid var(--murekkep);background:var(--sari);color:var(--murekkep)}
 .pm-site .pembe .pf-kat,.pm-site .pf-kat.pembe{background:var(--pembe);color:#fff}
 .pm-site .mavi .pf-kat,.pm-site .pf-kat.mavi{background:var(--mavi);color:#fff}
 .pm-site .yesil .pf-kat,.pm-site .pf-kat.yesil{background:var(--yesil)}
 .pm-site .turuncu .pf-kat,.pm-site .pf-kat.turuncu{background:var(--turuncu);color:#fff}
 .pm-site .mor .pf-kat,.pm-site .pf-kat.mor{background:var(--mor);color:#fff}
-.pm-site .pf-metin h3{font-family:'Unbounded',sans-serif;font-weight:800;font-size:19px;line-height:1.2;margin:10px 0 4px;letter-spacing:-.02em}
-.pm-site .pf-metin p{font-weight:700;font-size:14px;color:var(--gri)}
 .pm-site .pf-son{padding:90px 0}
 .pm-site .pf-perde{position:fixed;inset:0;z-index:200;background:rgba(14,14,20,.88);display:flex;align-items:center;justify-content:center;padding:24px;backdrop-filter:blur(4px)}
 .pm-site .pf-pencere{position:relative;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,1fr);width:min(1180px,100%);max-height:calc(100vh - 48px);background:var(--krem);border:3px solid var(--murekkep);border-radius:28px;box-shadow:10px 10px 0 var(--pembe);overflow:hidden}
@@ -873,11 +883,8 @@ const PORTFOLYO_CSS = `
   .pm-site .pf-bilgi{padding:24px 20px}
 }
 @media (max-width:640px){
-  .pm-site .pf-izgara{columns:2 140px;column-gap:14px}
-  .pm-site .pf-kart{margin-bottom:14px;border-radius:18px;box-shadow:4px 4px 0 var(--murekkep)}
-  .pm-site .pf-metin{padding:12px 12px 14px}
-  .pm-site .pf-metin h3{font-size:14.5px}
-  .pm-site .pf-kat{font-size:9.5px;padding:4px 8px}
+  .pm-site .pf-izgara{columns:2 140px;column-gap:10px}
+  .pm-site .pf-kart{margin-bottom:10px;border-radius:14px}
   .pm-site .pf-filtre{gap:8px;margin-bottom:28px}
   .pm-site .pf-filtre button{font-size:11.5px;padding:8px 12px}
 }
