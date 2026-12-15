@@ -8457,6 +8457,7 @@ function LeadsPage({ refreshData, currentStaff }) {
   const [search, setSearch] = useState("");
   // İş kolu ve "yazıldı mı" süzgeci; iş kolu "Yeni Müşteri Bul"da seçilen sektörden gelir
   const [isKolu, setIsKolu] = useState("");
+  const [acikKollar, setAcikKollar] = useState({}); // "Tümü" görünümünde açık olan iş kolu başlıkları (varsayılan kapalı)
   const [yazildi, setYazildi] = useState("");
   const [shown, setShown] = useState(50);          // uzun listelerde ilk 50 kayıt, "Daha Fazla Göster" ile artar
   const impFileRef = useRef(null);
@@ -8659,6 +8660,7 @@ function LeadsPage({ refreshData, currentStaff }) {
   // İş kolu düğmeleri: durum ve arama süzgecine uyan kayıtlar üzerinden sayılır; kaçına ulaşıldığı da yazılır
   const kollar = Object.values(durumdakiler.reduce((acc, l) => { const k = kolAdi(l); acc[k] = acc[k] || { ad: k, sayi: 0, ulasilan: 0 }; acc[k].sayi++; if (ulasildi(l)) acc[k].ulasilan++; return acc; }, {}))
     .sort((a, b) => (a.ad === "İş kolu yok") - (b.ad === "İş kolu yok") || a.ad.localeCompare(b.ad, "tr"));
+  const gruplu = !isKolu; // "Tümü" seçiliyken iş kollarına göre açılır kapanır gruplar
   const filtered = durumdakiler.filter(l => (!isKolu || kolAdi(l) === isKolu) && yazildiUyar(l))
     // Tüm iş kolları görünürken kayıtlar iş koluna göre gruplanır
     .sort((a, b) => isKolu ? 0 : (kolAdi(a) === "İş kolu yok") - (kolAdi(b) === "İş kolu yok") || kolAdi(a).localeCompare(kolAdi(b), "tr"));
@@ -8785,15 +8787,17 @@ function LeadsPage({ refreshData, currentStaff }) {
         : filtered.length === 0 ? <div style={{ textAlign: "center", color: T.textMuted, padding: 40 }}>{search || isKolu || yazildi ? "Seçimlerinize uyan kayıt yok." : "Bu durumda kayıt yok. \"Yeni Müşteri Bul\" ya da \"Excel'den Yükle\" ile başlayın."}</div>
           : (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {filtered.slice(0, shown).map((l, li, liste) => {
+              {(gruplu ? filtered : filtered.slice(0, shown)).map((l, li, liste) => {
                 const st = LEAD_STATUS[l.status] || LEAD_STATUS.potential;
                 const isOpen = expanded === l.id;
                 const kolBasi = !isKolu && (li === 0 || kolAdi(liste[li - 1]) !== kolAdi(l));
                 const kol = kolBasi && kollar.find(k => k.ad === kolAdi(l));
+                const kolAcik = !gruplu || !!search || !!acikKollar[kolAdi(l)];
+                if (!kolBasi && !kolAcik) return null;
                 return (
                   <Fragment key={l.id}>
-                  {kolBasi && <div style={{ fontSize: 12, fontWeight: 700, color: T.textPrimary, margin: li ? "12px 0 2px" : "0 0 2px", display: "flex", gap: 8, alignItems: "baseline" }}>{kolAdi(l)}{kol && <span style={{ fontSize: 11, fontWeight: 400, color: T.textMuted }}>{kol.sayi} işletme · {kol.ulasilan} yazıldı</span>}</div>}
-                  <div style={{ background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: 12, overflow: "hidden" }}>
+                  {kolBasi && <div onClick={() => { const k = kolAdi(l); setAcikKollar(a => ({ ...a, [k]: !a[k] })); }} style={{ fontSize: 13.5, fontWeight: 700, color: T.textPrimary, margin: li && kolAcik ? "10px 0 0" : 0, display: "flex", gap: 10, alignItems: "center", padding: "13px 16px", background: T.bgCard, border: `1px solid ${kolAcik ? T.indigo : T.border}`, borderRadius: 12, cursor: "pointer", userSelect: "none" }}><span style={{ display: "inline-block", width: 12, color: T.textMuted, transform: kolAcik ? "rotate(90deg)" : "none", transition: "transform .15s" }}>▸</span>{kolAdi(l)}{kol && <span style={{ fontSize: 11.5, fontWeight: 400, color: T.textMuted }}>{kol.sayi} işletme · {kol.ulasilan} yazıldı</span>}<span style={{ marginLeft: "auto", fontSize: 11, fontWeight: 500, color: T.textMuted }}>{kolAcik ? "Kapat" : "Aç"}</span></div>}
+                  {kolAcik && <div style={{ background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: 12, overflow: "hidden" }}>
                     <div onClick={() => setExpanded(isOpen ? null : l.id)} style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 18px", cursor: "pointer", borderLeft: `3px solid ${st.dot}` }}>
                       <div style={{ width: 40, height: 40, borderRadius: "50%", background: st.dot, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, color: "#fff", flexShrink: 0 }}>📞</div>
                       <div style={{ flex: 1, minWidth: 0 }}>
@@ -8861,11 +8865,11 @@ function LeadsPage({ refreshData, currentStaff }) {
                         </div>
                       </div>
                     )}
-                  </div>
+                  </div>}
                   </Fragment>
                 );
               })}
-              {filtered.length > shown && <div style={{ textAlign: "center", padding: "6px 0" }}><Btn onClick={() => setShown(n => n + 50)}>Daha Fazla Göster ({filtered.length - shown} kayıt daha)</Btn></div>}
+              {!gruplu && filtered.length > shown && <div style={{ textAlign: "center", padding: "6px 0" }}><Btn onClick={() => setShown(n => n + 50)}>Daha Fazla Göster ({filtered.length - shown} kayıt daha)</Btn></div>}
             </div>
           )}
 
