@@ -18,11 +18,15 @@ export default async (req, context) => {
     const baslik = [k.ad_soyad, [k.unvan, k.firma].map(x => (x || "").trim()).filter(Boolean).join(" · ")].filter(Boolean).join(" — ");
     const aciklama = ((k.hakkinda || "").trim() || "Dijital kartvizit: telefon, WhatsApp, konum ve bağlantılar tek sayfada.");
     const kisa = aciklama.length > 200 ? aciklama.slice(0, 200).replace(/\s+\S*$/, "") + "…" : aciklama;
-    // WhatsApp 300 pikselden büyük görseli önizlemenin üstüne kocaman koyar; çok küçük (120 px) kare gönderilince
-    // yazının yanında küçük resim olarak çıkar. Supabase deposundaki fotoğraf bu boyutta kırpılıp küçültülür.
+    // Paylaşım görseli: dijital kartvizit servislerindeki gibi 1200×630 hazır kart (kapak, küçük yuvarlak fotoğraf,
+    // isim, unvan, firma). /kv-onizleme/<adres>.jpg varsa o kullanılır; yoksa fotoğrafın küçük hali gönderilir.
     const kaynak = k.foto || k.logo || "";
     const depo = `${SUPA}/storage/v1/object/public/`;
-    const gorsel = kaynak.startsWith(depo) ? `${SUPA}/storage/v1/render/image/public/${kaynak.slice(depo.length)}?width=120&height=120&resize=cover&quality=85` : kaynak;
+    let gorsel = kaynak.startsWith(depo) ? `${SUPA}/storage/v1/render/image/public/${kaynak.slice(depo.length)}?width=120&height=120&resize=cover&quality=85` : kaynak;
+    let en = kaynak.startsWith(depo) ? 120 : 0, boy = en;
+    const hazir = `${url.origin}/kv-onizleme/${slug}.jpg`;
+    const hr = await fetch(hazir, { method: "HEAD" }).catch(() => null);
+    if (hr && hr.ok && (hr.headers.get("content-type") || "").startsWith("image/")) { gorsel = hazir; en = 1200; boy = 630; }
     const adres = `https://panormosmedya.com/k/${slug}`;
     let html = await yanit.text();
     html = html
@@ -37,9 +41,9 @@ export default async (req, context) => {
       `<meta property="og:description" content="${kac(kisa)}" />`,
       `<meta property="og:locale" content="tr_TR" />`,
       gorsel && `<meta property="og:image" content="${kac(gorsel)}" />`,
-      gorsel && kaynak.startsWith(depo) && `<meta property="og:image:width" content="120" />`,
-      gorsel && kaynak.startsWith(depo) && `<meta property="og:image:height" content="120" />`,
-      `<meta name="twitter:card" content="summary" />`,
+      gorsel && en && `<meta property="og:image:width" content="${en}" />`,
+      gorsel && boy && `<meta property="og:image:height" content="${boy}" />`,
+      `<meta name="twitter:card" content="${en === 1200 ? "summary_large_image" : "summary"}" />`,
     ].filter(Boolean).join("\n    ");
     html = html.replace(/<\/head>/i, `    ${etiketler}\n  </head>`);
     const h = new Headers(yanit.headers);
