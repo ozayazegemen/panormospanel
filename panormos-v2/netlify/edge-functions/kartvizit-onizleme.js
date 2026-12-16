@@ -18,7 +18,11 @@ export default async (req, context) => {
     const baslik = [k.ad_soyad, [k.unvan, k.firma].map(x => (x || "").trim()).filter(Boolean).join(" · ")].filter(Boolean).join(" — ");
     const aciklama = ((k.hakkinda || "").trim() || "Dijital kartvizit: telefon, WhatsApp, konum ve bağlantılar tek sayfada.");
     const kisa = aciklama.length > 200 ? aciklama.slice(0, 200).replace(/\s+\S*$/, "") + "…" : aciklama;
-    const gorsel = k.foto || k.logo || "";
+    // WhatsApp 300 pikselden büyük görseli önizlemenin üstüne kocaman koyar; küçük (256 px) kare gönderilince
+    // yazının yanında küçük resim olarak çıkar. Supabase deposundaki fotoğraf bu boyutta kırpılıp küçültülür.
+    const kaynak = k.foto || k.logo || "";
+    const depo = `${SUPA}/storage/v1/object/public/`;
+    const gorsel = kaynak.startsWith(depo) ? `${SUPA}/storage/v1/render/image/public/${kaynak.slice(depo.length)}?width=256&height=256&resize=cover&quality=85` : kaynak;
     const adres = `https://panormosmedya.com/k/${slug}`;
     let html = await yanit.text();
     html = html
@@ -33,6 +37,8 @@ export default async (req, context) => {
       `<meta property="og:description" content="${kac(kisa)}" />`,
       `<meta property="og:locale" content="tr_TR" />`,
       gorsel && `<meta property="og:image" content="${kac(gorsel)}" />`,
+      gorsel && kaynak.startsWith(depo) && `<meta property="og:image:width" content="256" />`,
+      gorsel && kaynak.startsWith(depo) && `<meta property="og:image:height" content="256" />`,
       `<meta name="twitter:card" content="summary" />`,
     ].filter(Boolean).join("\n    ");
     html = html.replace(/<\/head>/i, `    ${etiketler}\n  </head>`);
