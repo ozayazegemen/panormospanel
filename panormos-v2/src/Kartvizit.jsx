@@ -8,6 +8,8 @@ import { supabase } from "./supabaseClient";
 const telLink = (t) => { const d = String(t || "").replace(/\D/g, "").replace(/^0+/, ""); return d.startsWith("90") ? d : `90${d}`; };
 const adresDuzelt = (a) => { const s = String(a || "").trim(); if (!s) return ""; return /^(https?:|mailto:|tel:)/i.test(s) ? s : `https://${s}`; };
 const instagramAdresi = (a) => { const s = String(a || "").trim(); if (!s) return ""; return /[/.]/.test(s) ? adresDuzelt(s) : `https://instagram.com/${s.replace(/^@/, "")}`; };
+// 05364716012 → 0536 471 60 12 (yalnızca 10/11 haneli Türk numaralarında; diğerleri olduğu gibi)
+const telGoster = (t) => { const d = String(t || "").replace(/\D/g, "").replace(/^90(?=\d{10}$)/, "").replace(/^0/, ""); return d.length === 10 ? `0${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6, 8)} ${d.slice(8)}` : String(t || "").trim(); };
 const kisaAdres = (a) => String(a || "").replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
 // Ana rengin üstüne okunur yazı rengi
 const acikMi = (hex) => { const h = String(hex || "").replace("#", ""); if (h.length !== 6) return false; const [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); return (r * 299 + g * 587 + b * 114) / 1000 > 165; };
@@ -85,24 +87,30 @@ const CSS = `
 .kv-foto-bos{display:flex;align-items:center;justify-content:center;font-size:38px;font-weight:800;color:var(--kv-ana)}
 .kv-ad{font-size:25px;font-weight:800;letter-spacing:-.02em;margin:14px 0 4px;color:var(--kv-yazi);line-height:1.15}
 .kv-unvan{font-size:14.5px;color:var(--kv-soluk);font-weight:600;line-height:1.4}
-.kv-hizli{display:flex;justify-content:center;gap:12px 8px;margin:20px 0 4px;flex-wrap:wrap}
-.kv-hizli a{display:flex;flex-direction:column;align-items:center;gap:7px;text-decoration:none;color:var(--kv-yazi);font-size:11.5px;font-weight:700;min-width:62px;max-width:100px;text-align:center;line-height:1.2;white-space:nowrap}
-.kv-hizli a .kv-etiket{display:block;max-width:100px;overflow:hidden;text-overflow:ellipsis}
+.kv-hizli{display:flex;justify-content:center;gap:16px 0;margin:22px auto 4px;flex-wrap:wrap;max-width:400px}
+.kv-hizli a{display:flex;flex-direction:column;align-items:center;gap:7px;text-decoration:none;color:var(--kv-yazi);font-size:11.5px;font-weight:700;width:25%;text-align:center;line-height:1.2;white-space:nowrap}
+.kv-hizli a .kv-etiket{display:block;max-width:96%;overflow:hidden;text-overflow:ellipsis}
 .kv-hizli span.kv-daire{width:52px;height:52px;border-radius:50%;background:var(--kv-kart);border:1px solid var(--kv-cizgi);display:flex;align-items:center;justify-content:center;color:var(--kv-ana-yazi)}
 .kv-govde{padding:0 18px}
 .kv-kaydet{width:100%;margin-top:18px;border:none;border-radius:14px;padding:15px 16px;font:inherit;font-size:15.5px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:9px;background:var(--kv-ana);color:var(--kv-ana-ustu)}
-.kv-baslik{font-size:11.5px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--kv-soluk);margin:28px 4px 10px}
+.kv-baslik{font-size:11.5px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--kv-soluk);margin:30px 4px 12px;display:flex;align-items:center;gap:10px}
+.kv-baslik:after{content:"";flex:1;height:1px;background:var(--kv-cizgi)}
 .kv-satir{display:flex;align-items:center;gap:13px;padding:13px 14px;border-radius:14px;background:var(--kv-kart);border:1px solid var(--kv-cizgi);text-decoration:none;color:var(--kv-yazi);margin-bottom:9px}
 .kv-satir .kv-kutu{width:40px;height:40px;border-radius:11px;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:var(--kv-ana-soluk);color:var(--kv-ana-yazi)}
 .kv-satir b{display:block;font-size:14.5px;font-weight:700;line-height:1.25}
 .kv-satir small{display:block;font-size:12px;color:var(--kv-soluk);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kv-satir .kv-metin{flex:1;min-width:0}
+.kv-adres b{font-size:13.5px;font-weight:600;line-height:1.45}
 .kv-satir .kv-ok{color:var(--kv-soluk);flex-shrink:0}
-.kv-hakkinda{font-size:14.5px;line-height:1.65;color:var(--kv-yazi);white-space:pre-wrap;padding:0 4px;margin:0}
+.kv-hakkinda{font-size:15px;line-height:1.7;text-wrap:pretty;color:var(--kv-yazi);white-space:pre-wrap;padding:0 4px;margin:0}
 .kv-isler{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .kv-is{border-radius:14px;overflow:hidden;background:var(--kv-kart);border:1px solid var(--kv-cizgi);text-decoration:none;color:var(--kv-yazi);display:block}
 .kv-is img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
-.kv-is div{padding:9px 11px 11px;font-size:13px;font-weight:700;line-height:1.3}
+.kv-is div{padding:10px 12px 12px;font-size:13.5px;font-weight:700;line-height:1.3;text-align:center}
+.kv-is.kv-yazi{display:flex;align-items:center;justify-content:center;min-height:56px;transition:transform .12s,border-color .12s}
+.kv-is.kv-yazi div{padding:10px 12px}
+.kv-is.kv-yazi:active{transform:scale(.98)}
+.kv-is.kv-yazi:hover{border-color:var(--kv-ana-yazi)}
 .kv-is.kv-tek{grid-column:1/-1}
 .kv-is.kv-tek img{aspect-ratio:16/9}
 .kv-alt{text-align:center;font-size:11.5px;color:var(--kv-soluk);margin-top:34px}
@@ -162,7 +170,7 @@ export function KartvizitGorunum({ k, onizleme = false }) {
       </div>
       <div className="kv-govde">
         {(k.telefon || k.eposta) && <button type="button" className="kv-kaydet" onClick={() => rehbereKaydet(k)}><Simge tur="kisi" boy={21} /> Rehbere kaydet</button>}
-        {k.telefon && <a className="kv-satir" style={{ marginTop: 12 }} href={`tel:+${telLink(k.telefon)}`}><span className="kv-kutu"><Simge tur="telefon" /></span><span className="kv-metin"><b>{k.telefon}</b><small>Cep telefonu</small></span></a>}
+        {k.telefon && <a className="kv-satir" style={{ marginTop: 12 }} href={`tel:+${telLink(k.telefon)}`}><span className="kv-kutu"><Simge tur="telefon" /></span><span className="kv-metin"><b>{telGoster(k.telefon)}</b><small>Cep telefonu</small></span><span className="kv-ok"><Simge tur="ok" boy={18} /></span></a>}
 
 
         {k.hakkinda && <><div className="kv-baslik">Hakkında</div><p className="kv-hakkinda">{k.hakkinda}</p></>}
@@ -171,14 +179,15 @@ export function KartvizitGorunum({ k, onizleme = false }) {
           <div className="kv-baslik">{k.isler_baslik || "Neler yapıyoruz"}</div>
           <div className="kv-isler">{isler.map((is, i) => {
             const tek = isler.length % 2 === 1 && i === 0;
+            const sinif = `kv-is${tek ? " kv-tek" : ""}${is.gorsel ? "" : " kv-yazi"}`;
             const ic = <>{is.gorsel && <img src={is.gorsel} alt={is.baslik || ""} loading="lazy" />}{is.baslik && <div>{is.baslik}</div>}</>;
             return is.adres
-              ? <a key={i} className={`kv-is${tek ? " kv-tek" : ""}`} href={adresDuzelt(is.adres)} target="_blank" rel="noreferrer">{ic}</a>
-              : <div key={i} className={`kv-is${tek ? " kv-tek" : ""}`}>{ic}</div>;
+              ? <a key={i} className={sinif} href={adresDuzelt(is.adres)} target="_blank" rel="noreferrer">{ic}</a>
+              : <div key={i} className={sinif}>{ic}</div>;
           })}</div>
         </>}
 
-        {k.adres && <><div className="kv-baslik">Adres</div><p className="kv-hakkinda">{k.adres}</p></>}
+        {k.adres && <><div className="kv-baslik">Adres</div><a className="kv-satir kv-adres" href={k.konum ? adresDuzelt(k.konum) : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(k.adres)}`} target="_blank" rel="noreferrer"><span className="kv-kutu"><Simge tur="konum" /></span><span className="kv-metin"><b>{k.adres}</b><small>Yol tarifi al</small></span><span className="kv-ok"><Simge tur="ok" boy={18} /></span></a></>}
         <div className="kv-alt">Dijital kartvizit · <a href="https://panormosmedya.com" target="_blank" rel="noreferrer">Panormos Medya</a></div>
       </div>
     </div>
