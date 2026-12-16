@@ -26,8 +26,9 @@ export default async (req, context) => {
     let en = kaynak.startsWith(depo) ? 120 : 0, boy = en;
     const hazir = `${url.origin}/kv-onizleme/${slug}.jpg`;
     const hr = await fetch(hazir, { method: "HEAD" }).catch(() => null);
-    if (hr && hr.ok && (hr.headers.get("content-type") || "").startsWith("image/")) { gorsel = hazir; en = 1200; boy = 630; }
-    const adres = `https://panormosmedya.com/k/${slug}`;
+    if (hr && hr.ok && (hr.headers.get("content-type") || "").startsWith("image/")) { gorsel = `${hazir}?v=3`; en = 1200; boy = 630; }
+    // Sorgu kısmı korunur: WhatsApp önizlemeyi og:url adresine göre hafızada tutar; ?3 gibi eklerle yenisi alınabilsin
+    const adres = `https://panormosmedya.com/k/${slug}${url.search}`;
     let html = await yanit.text();
     html = html
       .replace(/<title>[\s\S]*?<\/title>/i, `<title>${kac(baslik)}</title>`)
