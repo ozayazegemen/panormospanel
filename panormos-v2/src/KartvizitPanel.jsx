@@ -215,6 +215,14 @@ function Duzenle({ ilk, clients, mevcutAdresler, onGeri }) {
   const [bilgi, setBilgi] = useState("");
   const [hata, setHata] = useState("");
   const [qr, setQr] = useState("");
+  // WhatsApp'ta gönderilecek mesaj: panelde düzenlenir, bu bilgisayarda kartvizit başına hatırlanır. Bağlantı her zaman en sonda eklenir.
+  const hazirMesaj = () => {
+    const ad = String(k.ad_soyad || "").trim(), alt = [k.unvan, k.firma].map(x => String(x || "").trim()).filter(Boolean).join(" · ");
+    return [[`Merhaba, ben ${ad ? `*${ad}*` : ""}`.trim(), alt].filter(Boolean).join("\n"), "Dijital kartvizitimi gönderiyorum. Tek dokunuşla arayabilir, WhatsApp'tan yazabilir ve beni rehberinize kaydedebilirsiniz."].join("\n\n");
+  };
+  const mesajAnahtar = `kv-mesaj-${ilk.id || "yeni"}`;
+  const [mesaj, setMesaj] = useState(() => { try { return localStorage.getItem(mesajAnahtar) || ""; } catch { return ""; } });
+  const mesajDegis = (v) => { setMesaj(v); try { v ? localStorage.setItem(mesajAnahtar, v) : localStorage.removeItem(mesajAnahtar); } catch { /* gizli sekme */ } };
   const degis = (alan, deger) => setK(x => ({ ...x, [alan]: deger }));
   const adres = `${SITE}/k/${k.slug}`;
   const musteriler = [...(clients || [])].filter(c => !c.deletedAt && !c.deleted_at).sort((a, b) => a.name.localeCompare(b.name, "tr"));
@@ -377,7 +385,15 @@ function Duzenle({ ilk, clients, mevcutAdresler, onGeri }) {
                 <Dugme tur="ana" onClick={async () => { const s = await qrSvg(adres); indir(URL.createObjectURL(new Blob([s], { type: "image/svg+xml" })), `qr-${k.slug}.svg`); }}>QR indir (baskı, SVG)</Dugme>
                 <Dugme onClick={async () => indir(await qrPng(adres), `qr-${k.slug}.png`)}>QR indir (PNG)</Dugme>
                 <Dugme onClick={() => { navigator.clipboard?.writeText(adres); setBilgi("Adres kopyalandı."); }}>Adresi kopyala</Dugme>
-                <Dugme onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(`Merhaba, dijital kartvizitim aşağıda. Telefon, WhatsApp, konum ve bağlantılarım tek sayfada; rehberinize de kaydedebilirsiniz.\n\n${adres}`)}`, "_blank")}>WhatsApp'ta gönder</Dugme>
+              </div>
+              <div style={{ marginTop: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, marginBottom: 6 }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 700, color: T.textPrimary }}>WhatsApp mesajı</span>
+                  {mesaj && <button type="button" onClick={() => mesajDegis("")} style={{ background: "none", border: 0, padding: 0, fontSize: 12, color: T.textMuted, cursor: "pointer", textDecoration: "underline" }}>Hazır mesaja dön</button>}
+                </div>
+                <textarea style={{ ...girdi, minHeight: 96, resize: "vertical", lineHeight: 1.5, fontFamily: "inherit" }} value={mesaj || hazirMesaj()} onChange={e => mesajDegis(e.target.value)} />
+                <div style={{ fontSize: 11.5, color: T.textMuted, margin: "6px 0 10px" }}>Kartvizit bağlantısı mesajın sonuna kendiliğinden eklenir; WhatsApp onu fotoğraflı kart olarak gösterir.</div>
+                <Dugme tur="ana" onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(`${(mesaj || hazirMesaj()).trim()}\n\n${adres}`)}`, "_blank")}>WhatsApp'ta gönder</Dugme>
               </div>
               <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 10, lineHeight: 1.55 }}>Baskı için: QR en az 2 × 2 cm, siyah, beyaz zemin üzerinde ve çevresindeki beyaz boşlukla birlikte kullanılmalı. Matbaaya SVG dosyasını verin; basmadan önce telefonla okutup deneyin.{k.okutma ? ` Bu kartvizit şimdiye kadar ${k.okutma} kez okutuldu.` : ""}</div>
             </div>
