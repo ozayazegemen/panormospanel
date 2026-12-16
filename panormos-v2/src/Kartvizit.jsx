@@ -85,7 +85,8 @@ const CSS = `
 @keyframes kvBuyuk{from{opacity:0}to{opacity:1}}
 .kv-foto-bos{display:flex;align-items:center;justify-content:center;font-size:38px;font-weight:800;color:var(--kv-ana)}
 .kv-ad{font-size:25px;font-weight:800;letter-spacing:-.02em;margin:14px 0 4px;color:var(--kv-yazi);line-height:1.15}
-.kv-unvan{font-size:14.5px;color:var(--kv-soluk);font-weight:600;line-height:1.4}
+.kv-unvan{font-size:14.5px;color:var(--kv-soluk);font-weight:600;line-height:1.4;margin-top:2px}
+.kv-firma{display:inline-block;margin-top:9px;padding:5px 13px;border-radius:999px;background:var(--kv-ana-soluk);color:var(--kv-ana-yazi);font-size:12.5px;font-weight:800;letter-spacing:.01em;line-height:1.3;max-width:100%}
 .kv-hizli{display:flex;justify-content:center;gap:16px 0;margin:22px auto 4px;flex-wrap:wrap;max-width:400px}
 .kv-hizli a{display:flex;flex-direction:column;align-items:center;gap:7px;text-decoration:none;color:var(--kv-yazi);font-size:11.5px;font-weight:700;width:25%;text-align:center;line-height:1.2;white-space:nowrap}
 .kv-hizli a .kv-etiket{display:block;max-width:96%;overflow:hidden;text-overflow:ellipsis}
@@ -148,7 +149,6 @@ export function KartvizitGorunum({ k, onizleme = false }) {
   ].filter(Boolean);
   const tumSimgeler = [...hizli, ...baglantilar];
   const isler = (Array.isArray(k.isler) ? k.isler : []).filter(i => i && (i.gorsel || i.baslik));
-  const altSatir = [k.unvan, k.firma].filter(Boolean).join(" · ");
 
   return <div className="kv-sayfa" style={degiskenler}>
     <style>{CSS}</style>
@@ -163,7 +163,8 @@ export function KartvizitGorunum({ k, onizleme = false }) {
       <div className="kv-ust">
         {k.foto ? <img className="kv-foto" src={k.foto} alt={k.ad_soyad || ""} onClick={() => setBuyukFoto(true)} style={{ cursor: "zoom-in" }} title="Büyüt" /> : <div className="kv-foto kv-foto-bos">{basHarfler || "?"}</div>}
         <h1 className="kv-ad">{k.ad_soyad || "Ad Soyad"}</h1>
-        {altSatir && <div className="kv-unvan">{altSatir}</div>}
+        {k.unvan && <div className="kv-unvan">{k.unvan}</div>}
+        {k.firma && <div className="kv-firma">{k.firma}</div>}
         {tumSimgeler.length > 0 && <div className="kv-hizli">{tumSimgeler.map((h, i) => <a key={i} href={h.adres} target={/^(tel|mailto):/.test(h.adres) ? undefined : "_blank"} rel="noreferrer"><span className="kv-daire"><Simge tur={h.tur} boy={23} /></span><span className="kv-etiket">{h.ad}</span></a>)}</div>}
       </div>
       <div className="kv-govde">
