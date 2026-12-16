@@ -303,7 +303,6 @@ function Duzenle({ ilk, clients, mevcutAdresler, onGeri }) {
             <Alan etiket="Müşteri (panelde)"><select style={girdi} value={k.client_id || ""} onChange={e => degis("client_id", e.target.value || null)}><option value="">Seçilmedi</option>{musteriler.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Alan>
             <Alan etiket="Telefon"><input style={girdi} value={k.telefon} onChange={e => degis("telefon", e.target.value)} placeholder="0532 000 00 00" inputMode="tel" /></Alan>
             <Alan etiket="WhatsApp (farklıysa)"><input style={girdi} value={k.whatsapp} onChange={e => degis("whatsapp", e.target.value)} placeholder="Boşsa telefon kullanılır" inputMode="tel" /></Alan>
-            <Alan etiket="E-posta"><input style={girdi} value={k.eposta} onChange={e => degis("eposta", e.target.value)} placeholder="ad@firma.com" inputMode="email" /></Alan>
             <Alan etiket="Web sitesi"><input style={girdi} value={k.web} onChange={e => degis("web", e.target.value)} placeholder="firma.com" /></Alan>
             <Alan etiket="Instagram"><input style={girdi} value={k.instagram} onChange={e => degis("instagram", e.target.value)} placeholder="kullanıcı adı ya da bağlantı" /></Alan>
             <Alan etiket="Konum bağlantısı"><input style={girdi} value={k.konum} onChange={e => degis("konum", e.target.value)} placeholder="Google Haritalar bağlantısı" /></Alan>

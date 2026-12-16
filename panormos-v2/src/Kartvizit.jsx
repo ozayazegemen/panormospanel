@@ -48,7 +48,7 @@ function Simge({ tur, boy = 20 }) {
   return <svg width={boy} height={boy} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{CIZIM[tur] || CIZIM.web}</svg>;
 }
 
-// Rehbere kaydet: telefonun kişi kartı dosyası (vCard)
+// Rehbere kaydet: telefonun kişi kartı dosyası (vCard). E-posta kartvizitte gösterilmez, rehbere de yazılmaz.
 function vcard(k) {
   const kacis = (s) => String(s || "").replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/,/g, "\\,").replace(/;/g, "\\;");
   const parcalar = String(k.ad_soyad || "").trim().split(/\s+/);
@@ -57,7 +57,6 @@ function vcard(k) {
   if (k.firma) satirlar.push(`ORG:${kacis(k.firma)}`);
   if (k.unvan) satirlar.push(`TITLE:${kacis(k.unvan)}`);
   if (k.telefon) satirlar.push(`TEL;TYPE=CELL:+${telLink(k.telefon)}`);
-  if (k.eposta) satirlar.push(`EMAIL;TYPE=WORK:${kacis(k.eposta)}`);
   if (k.web) satirlar.push(`URL:${adresDuzelt(k.web)}`);
   if (k.adres) satirlar.push(`ADR;TYPE=WORK:;;${kacis(k.adres)};;;;`);
   satirlar.push("END:VCARD");
@@ -138,7 +137,6 @@ export function KartvizitGorunum({ k, onizleme = false }) {
   const hizli = [
     k.telefon && { tur: "telefon", ad: "Ara", adres: `tel:+${telLink(k.telefon)}` },
     (k.whatsapp || k.telefon) && { tur: "whatsapp", ad: "WhatsApp", adres: `https://wa.me/${telLink(k.whatsapp || k.telefon)}` },
-    k.eposta && { tur: "eposta", ad: "E-posta", adres: `mailto:${k.eposta}` },
     k.web && { tur: "web", ad: "Web sitesi", adres: adresDuzelt(k.web) },
     (k.konum || k.adres) && { tur: "konum", ad: "Konum", adres: k.konum ? adresDuzelt(k.konum) : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(k.adres)}` },
   ].filter(Boolean);
@@ -146,7 +144,7 @@ export function KartvizitGorunum({ k, onizleme = false }) {
   const TUR_AD = { instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", youtube: "YouTube", linkedin: "LinkedIn", whatsapp: "WhatsApp", konum: "Konum", ilan: "İlanlar", eposta: "E-posta", telefon: "Telefon", web: "Web sitesi" };
   const baglantilar = [
     k.instagram && { tur: "instagram", ad: "Instagram", adres: instagramAdresi(k.instagram) },
-    ...(Array.isArray(k.baglantilar) ? k.baglantilar : []).filter(b => b && b.adres).map(b => { const adres = adresDuzelt(b.adres), tur = turBul(adres); return { tur, ad: b.baslik || TUR_AD[tur] || kisaAdres(adres), adres }; }),
+    ...(Array.isArray(k.baglantilar) ? k.baglantilar : []).filter(b => b && b.adres && !/^mailto:/i.test(String(b.adres).trim())).map(b => { const adres = adresDuzelt(b.adres), tur = turBul(adres); return { tur, ad: b.baslik || TUR_AD[tur] || kisaAdres(adres), adres }; }),
   ].filter(Boolean);
   const tumSimgeler = [...hizli, ...baglantilar];
   const isler = (Array.isArray(k.isler) ? k.isler : []).filter(i => i && (i.gorsel || i.baslik));
@@ -169,7 +167,7 @@ export function KartvizitGorunum({ k, onizleme = false }) {
         {tumSimgeler.length > 0 && <div className="kv-hizli">{tumSimgeler.map((h, i) => <a key={i} href={h.adres} target={/^(tel|mailto):/.test(h.adres) ? undefined : "_blank"} rel="noreferrer"><span className="kv-daire"><Simge tur={h.tur} boy={23} /></span><span className="kv-etiket">{h.ad}</span></a>)}</div>}
       </div>
       <div className="kv-govde">
-        {(k.telefon || k.eposta) && <button type="button" className="kv-kaydet" onClick={() => rehbereKaydet(k)}><Simge tur="kisi" boy={21} /> Rehbere kaydet</button>}
+        {k.telefon && <button type="button" className="kv-kaydet" onClick={() => rehbereKaydet(k)}><Simge tur="kisi" boy={21} /> Rehbere kaydet</button>}
         {k.telefon && <a className="kv-satir" style={{ marginTop: 12 }} href={`tel:+${telLink(k.telefon)}`}><span className="kv-kutu"><Simge tur="telefon" /></span><span className="kv-metin"><b>{telGoster(k.telefon)}</b><small>Cep telefonu</small></span><span className="kv-ok"><Simge tur="ok" boy={18} /></span></a>}
 
 
