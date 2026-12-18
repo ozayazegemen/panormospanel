@@ -11443,6 +11443,21 @@ function AccountingCari({ clients, autoAdd = false }) {
     load();
   };
 
+  // Ödemenin hangi aya sayıldığı sonradan düzeltilebilir (yanlış aya girilen ödeme o ayın borcunu kapatmaz)
+  const odemeAyiDegistir = async (p, ay) => {
+    if (!ay || ay === p.month_ref) return;
+    const { error } = await supabase.from('client_payments').update({ month_ref: ay }).eq('id', p.id);
+    if (error) { swalAlert("Ödemenin ayı değiştirilemedi: " + error.message); return; }
+    load();
+  };
+  // Ay seçeneği: müşterinin faturalarının ayları, ödemenin kendi ayı ve son 12 ay
+  const odemeAylari = (cs, p) => {
+    const set = new Set([p.month_ref, ...cs.cInvoices.map(i => i.month_ref)].filter(Boolean));
+    const d = new Date();
+    for (let k = 0; k < 12; k++) { const x = new Date(d.getFullYear(), d.getMonth() - k, 1); set.add(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`); }
+    return [...set].sort().reverse();
+  };
+
   // Silinen ödemeye bağlı fatura varsa "ödendi" işareti de kalkar; bankaya işlenmiş hareketi de silinir
   const removePayments = async (ids) => {
     if (!ids.length) return;
@@ -11623,7 +11638,10 @@ function AccountingCari({ clients, autoAdd = false }) {
                             <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 12px", background: T.bgInput, borderRadius: 8, fontSize: 12 }}>
                               <span style={{ color: T.textPrimary, fontWeight: 600 }}>{fmtMoney(Number(p.amount))}</span>
                               <span style={{ color: T.textMuted }}>{p.payment_date}</span>
-                              <span style={{ color: T.amberText, fontSize: 11 }}>{monthRefLabel(p.month_ref)}</span>
+                              <select value={p.month_ref || ""} onChange={e => odemeAyiDegistir(p, e.target.value)} title="Bu ödeme hangi ayın borcuna sayılsın" style={{ background: T.bgCard, color: T.amberText, border: `1px solid ${T.borderLight}`, borderRadius: 6, padding: "3px 6px", fontSize: 11, fontWeight: 600 }}>
+                                {!p.month_ref && <option value="">Ay seçilmedi</option>}
+                                {odemeAylari(cs, p).map(m => <option key={m} value={m}>{monthRefLabel(m)}</option>)}
+                              </select>
                               <span style={{ color: T.textMuted, fontSize: 11 }}>{p.method}</span>
                               {bankalar.length > 0 && (
                                 <select value={p.bank_account_id || ""} onChange={e => bankaDegistir(p, e.target.value)} title="Ödemenin geldiği hesap" style={{ marginLeft: 6, maxWidth: 190, background: T.bgCard, color: p.bank_account_id ? T.textPrimary : T.textMuted, border: `1px solid ${T.borderLight}`, borderRadius: 6, padding: "3px 6px", fontSize: 11 }}>
