@@ -8459,6 +8459,7 @@ function LeadsPage({ refreshData, currentStaff }) {
   const [isKolu, setIsKolu] = useState("");
   const [acikKollar, setAcikKollar] = useState({}); // "Tümü" görünümünde açık olan iş kolu başlıkları (varsayılan kapalı)
   const [yazildi, setYazildi] = useState("");
+  const [bolge, setBolge] = useState({ il: "", ilce: "" }); // Soğuk arama: il / ilçe süzgeci
   const [shown, setShown] = useState(50);          // uzun listelerde ilk 50 kayıt, "Daha Fazla Göster" ile artar
   const impFileRef = useRef(null);
 
@@ -8656,7 +8657,22 @@ function LeadsPage({ refreshData, currentStaff }) {
   const kolAdi = (l) => (l.sector || "").trim() || "İş kolu yok";
   const ulasildi = (l) => (Array.isArray(l.contacts) ? l.contacts : []).length > 0;
   const yazildiUyar = (l) => !yazildi || (yazildi === "evet") === ulasildi(l);
-  const durumdakiler = leads.filter(durumdaMi);
+  const bolgeAd = (v) => { const t = (v || "").trim().replace(/\s+/g, " "); return t ? t.toLocaleLowerCase("tr-TR").replace(/(^|[\s/-])(\S)/g, (m, b, c) => b + c.toLocaleUpperCase("tr-TR")) : ""; };
+  const ilAdi = (l) => bolgeAd(l.city) || "İl yok";
+  const ilceAdi = (l) => bolgeAd(l.district) || "İlçe yok";
+  const durumUyan = leads.filter(durumdaMi);
+  // Bölge (il → ilçe) grupları: durum ve arama süzgecine uyan kayıtlar üzerinden sayılır
+  const bolgeler = Object.values(durumUyan.reduce((acc, l) => {
+    const il = ilAdi(l), ilce = ilceAdi(l);
+    acc[il] = acc[il] || { il, sayi: 0, ulasilan: 0, ilceler: {} };
+    acc[il].sayi++; if (ulasildi(l)) acc[il].ulasilan++;
+    const d = acc[il].ilceler[ilce] = acc[il].ilceler[ilce] || { ilce, sayi: 0, ulasilan: 0 };
+    d.sayi++; if (ulasildi(l)) d.ulasilan++;
+    return acc;
+  }, {})).map(b => ({ ...b, ilceler: Object.values(b.ilceler).sort((x, y) => (x.ilce === "İlçe yok") - (y.ilce === "İlçe yok") || y.sayi - x.sayi || x.ilce.localeCompare(y.ilce, "tr")) }))
+    .sort((x, y) => (x.il === "İl yok") - (y.il === "İl yok") || y.sayi - x.sayi || x.il.localeCompare(y.il, "tr"));
+  const bolgedeMi = (l) => (!bolge.il || ilAdi(l) === bolge.il) && (!bolge.ilce || ilceAdi(l) === bolge.ilce);
+  const durumdakiler = durumUyan.filter(bolgedeMi);
   // İş kolu düğmeleri: durum ve arama süzgecine uyan kayıtlar üzerinden sayılır; kaçına ulaşıldığı da yazılır
   const kollar = Object.values(durumdakiler.reduce((acc, l) => { const k = kolAdi(l); acc[k] = acc[k] || { ad: k, sayi: 0, ulasilan: 0 }; acc[k].sayi++; if (ulasildi(l)) acc[k].ulasilan++; return acc; }, {}))
     .sort((a, b) => (a.ad === "İş kolu yok") - (b.ad === "İş kolu yok") || a.ad.localeCompare(b.ad, "tr"));
@@ -8764,7 +8780,26 @@ function LeadsPage({ refreshData, currentStaff }) {
           <button key={f.id} onClick={() => { setFilter(f.id); setShown(50); }} style={{ fontSize: 12, fontWeight: filter === f.id ? 600 : 400, padding: "6px 12px", borderRadius: 8, background: filter === f.id ? T.amber : T.bgInput, color: filter === f.id ? T.white : T.textSecondary, border: `1px solid ${filter === f.id ? T.amber : T.border}`, cursor: "pointer" }}>{f.l}</button>
         ))}
       </div>
-      {/* İş kolu süzgeci */}
+      {/* Bölge süzgeci: il ve ilçe bazında toplu sayılar */}
+      {bolgeler.length > 0 && <div style={{ marginBottom: 14 }}>
+        <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: .4, color: T.textMuted, marginBottom: 6 }}>BÖLGE</div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {[{ il: "", etiket: `Tüm bölgeler (${durumUyan.length})` }, ...bolgeler.map(b => ({ il: b.il, etiket: `${b.il} (${b.sayi}) · ${b.ulasilan} yazıldı` }))].map(b => {
+            const secili = bolge.il === b.il;
+            return <button key={b.il || "-"} onClick={() => { setBolge({ il: b.il, ilce: "" }); setIsKolu(""); setShown(50); }} style={{ fontSize: 12, fontWeight: secili ? 600 : 400, padding: "6px 11px", borderRadius: 8, background: secili ? T.indigoDim : T.bgInput, color: secili ? T.indigoText : T.textSecondary, border: `1px solid ${secili ? T.indigoText : T.border}`, cursor: "pointer" }}>{b.etiket}</button>;
+          })}
+        </div>
+        {bolge.il && (() => {
+          const b = bolgeler.find(x => x.il === bolge.il);
+          if (!b) return null;
+          return <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8, paddingLeft: 12, borderLeft: `2px solid ${T.indigoText}` }}>
+            {[{ ilce: "", etiket: `${b.il} – tüm ilçeler (${b.sayi})` }, ...b.ilceler.map(d => ({ ilce: d.ilce, etiket: `${d.ilce} (${d.sayi}) · ${d.ulasilan} yazıldı` }))].map(d => {
+              const secili = bolge.ilce === d.ilce;
+              return <button key={d.ilce || "-"} onClick={() => { setBolge({ il: b.il, ilce: d.ilce }); setIsKolu(""); setShown(50); }} style={{ fontSize: 12, fontWeight: secili ? 600 : 400, padding: "5px 10px", borderRadius: 8, background: secili ? T.indigoDim : T.bgInput, color: secili ? T.indigoText : T.textSecondary, border: `1px solid ${secili ? T.indigoText : T.border}`, cursor: "pointer" }}>{d.etiket}</button>;
+            })}
+          </div>;
+        })()}
+      </div>}
       {kollar.length > 0 && <div style={{ marginBottom: 14 }}>
         <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: .4, color: T.textMuted, marginBottom: 6 }}>İŞ KOLU</div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -8784,7 +8819,7 @@ function LeadsPage({ refreshData, currentStaff }) {
       </div>
 
       {loading ? <div style={{ textAlign: "center", color: T.textMuted, padding: 30 }}>Yükleniyor...</div>
-        : filtered.length === 0 ? <div style={{ textAlign: "center", color: T.textMuted, padding: 40 }}>{search || isKolu || yazildi ? "Seçimlerinize uyan kayıt yok." : "Bu durumda kayıt yok. \"Yeni Müşteri Bul\" ya da \"Excel'den Yükle\" ile başlayın."}</div>
+        : filtered.length === 0 ? <div style={{ textAlign: "center", color: T.textMuted, padding: 40 }}>{search || isKolu || yazildi || bolge.il ? "Seçimlerinize uyan kayıt yok." : "Bu durumda kayıt yok. \"Yeni Müşteri Bul\" ya da \"Excel'den Yükle\" ile başlayın."}</div>
           : (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {(gruplu ? filtered : filtered.slice(0, shown)).map((l, li, liste) => {
