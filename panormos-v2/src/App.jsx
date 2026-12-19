@@ -2,7 +2,7 @@ import Site, { BlogSayfasi, QrMenuSayfasi, PortfolyoSayfasi } from "./Site.jsx";
 import PortfolyoPage from "./Portfolyo.jsx";
 import QrMenu from "./QrMenu.jsx";
 import QrMenuPage from "./QrMenuPanel.jsx";
-import Kartvizit from "./Kartvizit.jsx";
+import Kartvizit, { EkipSayfasi } from "./Kartvizit.jsx";
 import KartvizitPage from "./KartvizitPanel.jsx";
 import PlanlayiciPage, { InstagramIstatistik, GorselStudyosu } from "./Planlayici.jsx";
 import ReklamlarPage from "./Reklamlar.jsx";
@@ -15402,6 +15402,9 @@ export default function App() {
   // Dijital kartvizit: panormosmedya.com/k/<adres> (herkese açık; basılı kartvizitteki QR kod burayı açar)
   const kvYol = window.location.pathname.match(/^\/k\/([a-z0-9-]+)\/?$/);
   if (kvYol) return <Kartvizit slug={kvYol[1]} />;
+  // Ofis sayfası: panormosmedya.com/ekip/<müşteri kodu> (cepli dosya vb. için tüm danışmanlar tek QR'da)
+  const ekipYol = window.location.pathname.match(/^\/ekip\/([a-f0-9]{6,36})\/?$/i);
+  if (ekipYol) return <EkipSayfasi kod={ekipYol[1]} />;
   // QR Menü müşteri girişi: restoran/bar sahibi kendi menüsünü burada düzenler (panel personelinden ayrı)
   if (window.location.pathname === "/menu-giris") return <QrMusteriGiris />;
   if (window.location.pathname === "/menu-kayit") return <QrMusteriKayit />;

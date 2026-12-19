@@ -188,6 +188,7 @@ export default function KartvizitPage({ clients }) {
       <div style={{ fontSize: 12.5, color: T.textSecondary, lineHeight: 1.6 }}>Basılı kartvizitteki QR kod, kişinin sabit adresini açar. Fotoğraf, telefon, bağlantılar ve "neler yapıyoruz" bölümü buradan istenildiği zaman değiştirilir; basılmış QR kod aynı kalır.</div>
       {hata && <div style={{ marginTop: 12, fontSize: 13, color: T.redText, background: T.redDim, padding: "10px 12px", borderRadius: 10 }}>{hata}</div>}
     </div>
+    {!hata && <OfisQrlari liste={liste} musteriAdi={musteriAdi} />}
     {!hata && liste.length === 0 && <div style={{ ...kart, textAlign: "center", color: T.textMuted, fontSize: 13 }}>Henüz kartvizit yok. "Yeni kartvizit" ile ilkini oluşturun.</div>}
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(270px, 1fr))", gap: 14 }}>
       {liste.map(k => <div key={k.id} style={{ ...kart, marginBottom: 0, padding: 16, cursor: "pointer", opacity: k.aktif ? 1 : .6 }} onClick={() => setAcik(k)}>
@@ -204,6 +205,36 @@ export default function KartvizitPage({ clients }) {
         </div>
       </div>)}
     </div>
+  </div>;
+}
+
+// Ofis QR'ı: aynı müşteriye bağlı tüm kartvizitler tek sayfada (cepli dosya, broşür, tabela gibi ortak basılı işler için)
+function OfisQrlari({ liste, musteriAdi }) {
+  const gruplar = Object.values(liste.filter(k => k.aktif && k.client_id).reduce((acc, k) => { (acc[k.client_id] = acc[k.client_id] || { id: k.client_id, kisiler: [] }).kisiler.push(k); return acc; }, {}));
+  const [qrlar, setQrlar] = useState({});
+  useEffect(() => { gruplar.forEach(g => { const adres = `https://panormosmedya.com/ekip/${g.id.slice(0, 8)}`; if (!qrlar[adres]) qrPng(adres).then(q => setQrlar(m => ({ ...m, [adres]: q }))).catch(() => {}); }); }, [liste]);
+  if (!gruplar.length) return null;
+  return <div style={kart}>
+    <Baslik>Ofis QR kodu (cepli dosya ve ortak baskılar)</Baslik>
+    <div style={{ fontSize: 12.5, color: T.textSecondary, lineHeight: 1.6, marginBottom: 12 }}>Bu QR okutulunca ofisin bütün danışmanları fotoğraflarıyla listelenir; birine dokununca o kişinin kartviziti (telefon, WhatsApp, rehbere kaydet ve diğer her şey) açılır. Yeni danışman eklenince veya biri yayından kaldırılınca sayfa kendiliğinden güncellenir, basılı QR değişmez.</div>
+    {gruplar.map(g => {
+      const adres = `https://panormosmedya.com/ekip/${g.id.slice(0, 8)}`;
+      const ad = musteriAdi(g.id) || g.kisiler[0].firma || "Ofis";
+      const dosya = `qr-ofis-${ad.toLocaleLowerCase("tr").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "")}`;
+      return <div key={g.id} style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", padding: "12px 0", borderTop: `1px solid ${T.border}` }}>
+        {qrlar[adres] && <img src={qrlar[adres]} alt="QR kod" style={{ width: 120, height: 120, borderRadius: 10, background: "#fff", border: `1px solid ${T.border}` }} />}
+        <div style={{ flex: 1, minWidth: 220 }}>
+          <div style={{ fontSize: 14.5, fontWeight: 800, color: T.textPrimary }}>{ad}</div>
+          <div style={{ fontSize: 12, color: T.textSecondary, marginTop: 3 }}>{g.kisiler.length} danışman: {g.kisiler.map(k => k.ad_soyad).join(", ")}</div>
+          <a href={adres} target="_blank" rel="noreferrer" style={{ fontSize: 12.5, color: T.indigoText, display: "inline-block", marginTop: 6 }}>{adres.replace("https://", "")}</a>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+            <Dugme tur="ana" onClick={async () => { const s = await qrSvg(adres); indir(URL.createObjectURL(new Blob([s], { type: "image/svg+xml" })), `${dosya}.svg`); }}>QR indir (baskı, SVG)</Dugme>
+            <Dugme onClick={async () => indir(await qrPng(adres), `${dosya}.png`)}>QR indir (PNG)</Dugme>
+            <Dugme onClick={() => { try { navigator.clipboard.writeText(adres); } catch (e) { /* kopyalanamadı */ } }}>Adresi kopyala</Dugme>
+          </div>
+        </div>
+      </div>;
+    })}
   </div>;
 }
 
