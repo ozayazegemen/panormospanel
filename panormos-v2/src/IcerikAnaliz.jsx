@@ -10,6 +10,54 @@ const GUVEN = { dusuk: "Veri az, temkinli değerlendirin", orta: "Orta güven", 
 const sayi = (n) => Number(n || 0).toLocaleString("tr-TR");
 const fikirMetni = (f) => [f.neden && `Neden: ${f.neden}`, f.nasil && `Nasıl yapılacak: ${f.nasil}`, f.gorsel_yazisi && `Görseldeki yazı: ${f.gorsel_yazisi}`, f.aciklama && `Paylaşım açıklaması:\n${f.aciklama}`].filter(Boolean).join("\n\n");
 
+// Reklam verilen paylaşımlar analize katılmaz. Otomatik bulunur; eksik ya da yanlışsa buradan elle düzeltilir.
+function ReklamAyrimi({ client, hesap, kilitli }) {
+  const [acik, setAcik] = useState(false);
+  const [veri, setVeri] = useState(null);
+  const [elle, setElle] = useState({});
+  const [mesgul, setMesgul] = useState("");
+  const [hata, setHata] = useState("");
+  const getir = async (yenile) => {
+    setMesgul("Meta'daki reklamlara bakılıyor…"); setHata("");
+    try {
+      const r = await panelFetch(`/.netlify/functions/planlayici?islem=reklamli&client=${client.id}${hesap ? `&ig=${hesap}` : ""}${yenile ? "&yenile=1" : ""}`);
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `Hata ${r.status}`);
+      setVeri(j); setElle(j.elle || {});
+    } catch (e) { setHata("Reklam listesi alınamadı: " + e.message); }
+    setMesgul("");
+  };
+  const degistir = async (p, deger) => {
+    const yeni = { ...elle, [p.id]: deger };
+    setElle(yeni); setMesgul("Kaydediliyor…"); setHata("");
+    try {
+      const r = await panelFetch("/.netlify/functions/planlayici", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ islem: "reklamli-yaz", client: client.id, ig: hesap || null, elle: yeni }) });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Hata ${r.status}`);
+    } catch (e) { setElle(elle); setHata("İşaret kaydedilemedi: " + e.message); }
+    setMesgul("");
+  };
+  const isaretli = (p) => typeof elle[p.id] === "boolean" ? elle[p.id] : p.reklamli || p.supheli;
+  const liste = [...(veri?.paylasimlar || [])].sort((a, b) => b.izlenme - a.izlenme);
+  const neden = (p) => typeof elle[p.id] === "boolean" ? "Elle işaretlendi" : p.reklamli ? "Meta'da reklamı var" : p.supheli ? "Reklam olabilir: çok izlenmiş, etkileşimi düşük" : "";
+  return <div style={{ marginTop: 12, borderTop: `1px solid ${T.border}`, paddingTop: 10 }}>
+    <button type="button" aria-expanded={acik} onClick={() => { setAcik(!acik); if (!acik && !veri && !mesgul) getir(false); }} style={{ background: "none", border: "none", padding: 0, cursor: "pointer", font: "inherit", fontSize: 12.5, fontWeight: 700, color: T.indigoText, textAlign: "left" }}>{acik ? "▾" : "▸"} Reklam verilen paylaşımları kontrol et{veri ? ` (${liste.filter(isaretli).length} tanesi analize katılmıyor)` : ""}</button>
+    {acik && <>
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 12, color: T.textMuted, lineHeight: 1.5, margin: "8px 0" }}>
+        <span style={{ flex: 1, minWidth: 240 }}>İşaretli paylaşımlar reklamla izlendiği için analize katılmaz. Reklam verdiğiniz başka paylaşım varsa işaretleyin, sonra yeniden analiz edin.{veri?.eksikAy > 0 ? ` ${veri.eksikAy} ayın paylaşımları henüz yüklenmedi.` : ""}</span>
+        {mesgul ? <span role="status">{mesgul}</span> : <Btn onClick={() => getir(true)}>Reklamları yeniden tara</Btn>}
+      </div>
+      {hata && <div role="alert" style={{ fontSize: 12, color: T.redText, marginBottom: 8 }}>{hata}</div>}
+      <div style={{ maxHeight: 380, overflowY: "auto" }}>{liste.map(p => <label key={p.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "7px 4px", borderTop: `1px solid ${T.border}`, cursor: "pointer", fontSize: 12, color: T.textPrimary }}>
+        <input type="checkbox" checked={!!isaretli(p)} disabled={!!mesgul || kilitli} onChange={e => degistir(p, e.target.checked)} />
+        {p.gorsel && <img src={p.gorsel} alt="" loading="lazy" onError={e => { e.currentTarget.style.display = "none"; }} style={{ width: 34, height: 34, objectFit: "cover", borderRadius: 6 }} />}
+        <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.aciklama || "(açıklama yok)"}</span><span style={{ fontSize: 11, color: T.textMuted }}>{new Date(p.tarih).toLocaleDateString("tr-TR")} · {(TUR[p.tur] || "").replace(/^\S+\s/, "")}{neden(p) ? " · " : ""}<b style={{ color: T.amberText }}>{neden(p)}</b></span></span>
+        <span style={{ whiteSpace: "nowrap", fontWeight: 700 }}>{sayi(p.izlenme)}</span>
+        {p.baglanti && <a href={p.baglanti} target="_blank" rel="noreferrer" style={{ color: T.indigoText, fontSize: 11 }}>Aç</a>}
+      </label>)}</div>
+    </>}
+  </div>;
+}
+
 export default function IcerikAnaliz({ client, hesap, currentStaff }) {
   const [kayit, setKayit] = useState(undefined); // undefined: yükleniyor, null: henüz analiz yok
   const [asama, setAsama] = useState("");
@@ -89,12 +137,13 @@ export default function IcerikAnaliz({ client, hesap, currentStaff }) {
     <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
       <div style={{ flex: 1, minWidth: 220 }}>
         <div style={{ fontSize: 15, fontWeight: 800, color: T.textPrimary }}>✨ Yapay zekâ içerik analizi</div>
-        <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3, lineHeight: 1.5 }}>{s ? `${new Date(kayit.tarih).toLocaleString("tr-TR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })} · son 6 ayda ${kayit.ozet?.paylasim} paylaşım, ${kayit.bakilanGorsel} tasarıma bakıldı` : "Son 6 ayın paylaşımlarına ve tasarımlarına bakar; ne tuttuğunu söyler, bu müşteriye özel 10 fikir çıkarır."}</div>
+        <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3, lineHeight: 1.5 }}>{s ? `${new Date(kayit.tarih).toLocaleString("tr-TR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })} · son 6 ayda ${kayit.ozet?.paylasim} paylaşım${kayit.ozet?.reklamli + kayit.ozet?.supheli > 0 ? `, reklam verilen ${kayit.ozet.reklamli + kayit.ozet.supheli} tanesi çıkarıldı` : ""}, ${kayit.bakilanGorsel} tasarıma bakıldı` : "Son 6 ayın paylaşımlarına ve tasarımlarına bakar; ne tuttuğunu söyler, bu müşteriye özel 10 fikir çıkarır."}</div>
       </div>
       <Btn variant="primary" onClick={baslat} disabled={!!asama || kayit === undefined}>{asama ? "Hazırlanıyor…" : s ? "Yeniden analiz et" : "Analiz et"}</Btn>
     </div>
     {asama && <div role="status" style={{ fontSize: 12.5, color: T.indigoText, background: T.indigoDim, padding: "10px 12px", borderRadius: 10, marginTop: 12 }}>{asama}… 1-3 dakika sürebilir, bu sekmede kalın.</div>}
     {hata && <div role="alert" style={{ fontSize: 12.5, color: T.redText, background: T.redDim, padding: "10px 12px", borderRadius: 10, marginTop: 12 }}>{hata}</div>}
+    {kayit !== undefined && <ReklamAyrimi key={`${client.id}#${hesap}`} client={client} hesap={hesap} kilitli={!!asama} />}
     {s && <>
       <div style={{ fontSize: 13.5, color: T.textPrimary, lineHeight: 1.6, marginTop: 14 }}>{s.ozet}</div>
       <div style={{ fontSize: 12, color: s.guven === "dusuk" ? T.amberText : T.textMuted, marginTop: 6, lineHeight: 1.5 }}><b>{GUVEN[s.guven]}.</b> {s.guven_notu}{kayit.okunamayanAy > 0 ? ` ${kayit.okunamayanAy} ayın verisi Instagram'dan alınamadı.` : ""}</div>

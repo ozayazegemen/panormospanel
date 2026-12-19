@@ -6,9 +6,13 @@
 //   GET  ?islem=gorsel&url=<instagram görseli> → görseli base64 döndürür (PDF rapor için)
 //   POST { islem: "simdi", id }  → bir paylaşımı beklemeden ilerletir (Şimdi paylaş / Tekrar dene)
 //   POST { islem: "icerik-analiz", client, ig? } → yapay zekâ içerik analizini arka planda başlatır, { is } döner
+//   GET  ?islem=reklamli&client=<id>[&ig=][&yenile=1] → son 6 ayın paylaşımları, hangilerine reklam verildiği
+//   POST { islem: "reklamli-yaz", client, ig?, elle } → elle reklam işaretleri
 const crypto = require("crypto");
 const { yetkili } = require("../lib/auth.cjs");
 const { durumYaz, isImzasi } = require("../lib/yapay-zeka.cjs");
+const { reklamListesi } = require("../lib/icerik-analiz.cjs");
+const { elleYaz } = require("../lib/reklamli.cjs");
 const { calistir, hesaplar, istatistikOnbellekli, aylikOzet, musteriHesaplari, musterileriOku } = require("../lib/planlayici.cjs");
 const { veritabani } = require("../lib/qr-abonelik.cjs");
 
@@ -41,6 +45,11 @@ exports.handler = async (event) => {
         const [m] = await musterileriOku(veritabani(), `id=eq.${q.client}`);
         return YANIT(200, { hesaplar: musteriHesaplari(m) });
       }
+      if (islem === "reklamli") {
+        const q = event.queryStringParameters || {};
+        if (!/^[0-9a-f-]{36}$/i.test(q.client || "")) return YANIT(400, { error: "Eksik bilgi" });
+        return YANIT(200, await reklamListesi(q.client, q.ig || null, q.yenile === "1"));
+      }
       if (islem === "istatistik" || islem === "ozet") {
         const q = event.queryStringParameters || {};
         if (!/^[0-9a-f-]{36}$/i.test(q.client || "") || !/^\d{4}-\d{2}$/.test(q.ay || "")) return YANIT(400, { error: "Eksik bilgi" });
@@ -57,6 +66,14 @@ exports.handler = async (event) => {
     }
     const g = JSON.parse(event.body || "{}");
     if (g.islem === "simdi" && /^[0-9a-f-]{36}$/i.test(String(g.id || ""))) return YANIT(200, { sonuc: await calistir({ id: g.id }) });
+    if (g.islem === "reklamli-yaz") {
+      if (!/^[0-9a-f-]{36}$/i.test(String(g.client || ""))) return YANIT(400, { error: "Eksik bilgi" });
+      const db = veritabani();
+      const [m] = await musterileriOku(db, `id=eq.${g.client}`);
+      const liste = musteriHesaplari(m), secilen = g.ig ? liste.find(h => h.id === String(g.ig)) : liste[0];
+      if (!secilen) return YANIT(400, { error: "Bu Instagram hesabı müşteriye bağlı değil." });
+      return YANIT(200, { elle: await elleYaz(db, g.client, secilen, g.elle) });
+    }
     if (g.islem === "icerik-analiz") {
       if (!/^[0-9a-f-]{36}$/i.test(String(g.client || ""))) return YANIT(400, { error: "Eksik bilgi" });
       const is = crypto.randomUUID();
