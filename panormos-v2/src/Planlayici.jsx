@@ -125,6 +125,25 @@ async function videoKareleri(kaynak, adet) {
     return kareler;
   } finally { v.removeAttribute("src"); v.load(); if (typeof kaynak !== "string") URL.revokeObjectURL(adres); }
 }
+// Videonun sesi: küçük, tek kanallı WAV (en çok ilk 100 sn) olarak döner; ses yoksa ya da okunamıyorsa null, metin karelerden yazılır
+async function videoSesi(kaynak) {
+  let ac;
+  try {
+    const dosya = typeof kaynak === "string" ? await (await fetch(kaynak)).blob() : kaynak;
+    if (dosya.size > 250 * 1048576) return null;
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    const ses = await ac.decodeAudioData(await dosya.arrayBuffer()), hiz = 12000, sure = Math.min(ses.duration, 100);
+    const oc = new OfflineAudioContext(1, Math.ceil(sure * hiz), hiz), k = oc.createBufferSource();
+    k.buffer = ses; k.connect(oc.destination); k.start();
+    const ornek = (await oc.startRendering()).getChannelData(0);
+    if (!ornek.some(x => Math.abs(x) > 0.01)) return null; // sessiz
+    const b = new DataView(new ArrayBuffer(44 + ornek.length * 2)), yaz = (p, t) => [...t].forEach((c, i) => b.setUint8(p + i, c.charCodeAt(0)));
+    yaz(0, "RIFF"); b.setUint32(4, 36 + ornek.length * 2, true); yaz(8, "WAVEfmt "); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+    b.setUint32(24, hiz, true); b.setUint32(28, hiz * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); yaz(36, "data"); b.setUint32(40, ornek.length * 2, true);
+    ornek.forEach((x, i) => b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32767, true));
+    return await new Promise((tamam, hata) => { const o = new FileReader(); o.onload = () => tamam(String(o.result).split(",")[1]); o.onerror = hata; o.readAsDataURL(new Blob([b.buffer])); });
+  } catch (e) { return null; } finally { try { ac?.close(); } catch (e) { /* kapalı */ } }
+}
 // Dosyanın başında geniş renk profili adı geçiyor mu (JPEG/PNG içindeki ICC profili)
 async function genisRenkMi(dosya) {
   try { const t = new TextDecoder("latin1").decode(await dosya.slice(0, 262144).arrayBuffer()); return /Display P3|Adobe RGB|ProPhoto|DCI-P3|Rec\.? ?2020/i.test(t); } catch (e) { return false; }
@@ -423,12 +442,14 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
         const kaynak = d.dosya || onizleme[d.yol];
         if (!kaynak) throw new Error("Dosyanın önizlemesi henüz açılmadı, birkaç saniye sonra deneyin.");
         const no = liste.length > 1 ? `${i + 1}. dosya` : "";
-        if (d.tur === "video") (await videoKareleri(kaynak, liste.length > 1 ? 1 : 8)).forEach(k => kareler.push({ veri: k.veri, etiket: `${no || "Video"}, ${k.saniye}. saniye` }));
+        if (d.tur === "video") (await videoKareleri(kaynak, liste.length > 1 ? 1 : 10)).forEach(k => kareler.push({ veri: k.veri, etiket: `${no || "Video"}, ${k.saniye}. saniye` }));
         else { const g = await gorselAc(kaynak); kareler.push({ veri: kucukKopya(g, g.naturalWidth, g.naturalHeight), etiket: no || "Görsel" }); }
       }
+      let ses = null;
+      if (liste.length === 1 && liste[0].d.tur === "video") { setMetinBekle("Ses dinleniyor…"); ses = await videoSesi(liste[0].d.dosya || onizleme[liste[0].d.yol]); }
       setMetinBekle("Yazılıyor…");
       const oncekiler = [...new Set(planlar.filter(p => p.client_id === client.id && p.id !== form.id && (p.aciklama || "").trim()).sort((a, b) => b.zaman.localeCompare(a.zaman)).map(p => p.aciklama.trim()))].slice(0, 5);
-      const r = await panelFetch("/.netlify/functions/yapay-zeka", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ islem: "paylasim-metni", kareler, adet: Math.min(10, liste.length), musteriAd: client.name, sektor: client.category || "", konum: [client.district, client.city].filter(Boolean).join(" / "), bilgi: client.description || "", tur: turAdi(form.icerik_turu), gun: tarih.toLocaleDateString("tr-TR", { day: "numeric", month: "long", weekday: "long" }), not: form.aciklama || "", oncekiler }) });
+      const r = await panelFetch("/.netlify/functions/yapay-zeka", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ islem: "paylasim-metni", kareler, ses, adet: Math.min(10, liste.length), musteriAd: client.name, sektor: client.category || "", konum: [client.district, client.city].filter(Boolean).join(" / "), bilgi: client.description || "", tur: turAdi(form.icerik_turu), gun: tarih.toLocaleDateString("tr-TR", { day: "numeric", month: "long", weekday: "long" }), not: form.aciklama || "", oncekiler }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.aciklama) throw new Error(j.error || `Sunucu yanıt vermedi (${r.status}).`);
       setOncekiMetin({ aciklama: form.aciklama || "", altlar: form.altlar });
@@ -616,7 +637,7 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
           <Btn variant="primary" onClick={metinOlustur} disabled={!!metinBekle || !tumDosyalar.length || kaydediyor}>{metinBekle || "✨ Açıklama ve alt metin oluştur"}</Btn>
           {oncekiMetin && !metinBekle && <Btn onClick={() => { setForm(f => ({ ...f, ...oncekiMetin })); setOncekiMetin(null); }}>Geri al</Btn>}
         </div>
-        <div role="status" style={{ fontSize: 11.5, color: T.textMuted, marginBottom: 8 }}>{!tumDosyalar.length ? "Önce videoyu ya da görseli seçin." : metinBekle ? "15-25 saniye sürebilir." : "Dosyanın görüntüsüne bakıp yazar, videodaki sesi duymaz. Kutuya not yazarsanız onu da dikkate alır. Planlamadan önce okuyun."}</div>
+        <div role="status" style={{ fontSize: 11.5, color: T.textMuted, marginBottom: 8 }}>{!tumDosyalar.length ? "Önce videoyu ya da görseli seçin." : metinBekle ? "15-30 saniye sürebilir." : "Videoyu izler, sesini dinler ve bu müşterinin önceki açıklamalarının tarzında yazar. Kutuya konuyu ya da bir not yazarsanız onu esas alır. Planlamadan önce okuyun."}</div>
         <Textarea value={form.aciklama} onChange={e => setForm(f => ({ ...f, aciklama: e.target.value }))} placeholder="Paylaşım metni, #etiketler" minHeight={130} />
       </FormField>
       {tumDosyalar.length > 0 && <FormField label="Alt metin (görme engelliler için)">
