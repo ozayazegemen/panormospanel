@@ -6,6 +6,7 @@ import Kartvizit, { EkipSayfasi } from "./Kartvizit.jsx";
 import KartvizitPage from "./KartvizitPanel.jsx";
 import PlanlayiciPage, { InstagramIstatistik, GorselStudyosu } from "./Planlayici.jsx";
 import ReklamlarPage from "./Reklamlar.jsx";
+import OnayPage, { useOnay } from "./Onay.jsx";
 import NotlarPage, { useNotlar, BanaNotlar, zamanYaz } from "./Notlar.jsx";
 import { QrMusteriGiris, QrMusteriPanelSayfa, QrMusteriKayit } from "./QrMusteri.jsx";
 import EmlakSms from "./EmlakSms.jsx";
@@ -6834,6 +6835,7 @@ function getPerms(s) {
 // Menüde görünürlük ve sayfanın açılabilmesi (URL/hash ile gelinse bile) aynı kurala bağlı
 function canAccessPage(id, perms) {
   if (id === 'tasks') return false; // Görevler 12.12.2026'da kaldırıldı (yerine Notlar); kayıtlar duruyor, geri açmak için bu satırı silin
+  if (id === 'onay') return perms.isAdmin;
   if (id === 'staff') return perms.manageStaff;
   if (id === 'pricing') return perms.finance || perms.manageClients;
   if (id === 'reports') return perms.reports;
@@ -6872,11 +6874,12 @@ const NAV=[
   {id:"yearly",label:"Yıllık Özet",icon:"📊"},
   {id:"staff",label:"Çalışanlar",icon:"👥"},
   {id:"emlakpanelim",label:"Emlak Panelim",icon:"🏘️"},
+  {id:"onay",label:"Onay",icon:"✅"},
 ];
 
 // Menü bölümleri (sırası ve başlıkları)
 const NAV_GROUPS = [
-  { label: "", ids: ["dashboard"] },
+  { label: "", ids: ["dashboard", "onay"] },
   { label: "İş Takibi", ids: ["clients", "leads", "gorusmeler", "calendar", "shoots", "tasks", "notlar", "planlayici", "reklamlar", "ideas"] },
   { label: "İçerik ve İletişim", ids: ["messages", "mail", "blog", "portfolyo"] },
   { label: "Ürünlerimiz", ids: ["qrmenu", "kartvizit", "haber266", "veteriner", "emlakpanelim"] },
@@ -6896,6 +6899,7 @@ const NAV_ICON_PATHS = {
   shoots: <><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13" r="3.5" /></>,
   ideas: <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z" />,
   tasks: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="m8 12 2.5 2.5L16 9" /></>,
+  onay: <><rect x="3" y="3" width="18" height="18" rx="3" /><path d="m8 12 3 3 5-6" /></>,
   notlar: <><path d="M5 3h14a1 1 0 0 1 1 1v11l-6 6H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" /><path d="M14 21v-6h6M8 8h8M8 12h5" /></>,
   planlayici: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4M12 13v4l2.5 1.5" /></>,
   reklamlar: <><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z" /><path d="M15 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12" /></>,
@@ -12902,7 +12906,7 @@ function YearlyBackupPage({ clients, staff, tasks, perms }) {
   const backupAll = async () => {
     setBacking(true);
     try {
-      const tables = ['clients', 'staff', 'tasks', 'leads', 'ideas', 'posts', 'media', 'shoots', 'notlar', 'portfolyo', 'publishes', 'social_reports', 'inventory', 'pricing_packages', 'pricing_addons', 'pricing_quotes', 'panel_settings', 'blog_yazilari', 'client_payments', 'client_invoices', 'invoices', 'piece_jobs', 'company_incomes', 'company_expenses', 'accounting_entries', 'accounting_documents', 'staff_leave', 'bank_accounts', 'bank_transactions', 'client_finance', 'conversations', 'conversation_members', 'staff_messages', 'messages', 'sent_mails', 'fin_kalemler', 'fin_cariler', 'fin_gider_faturalari', 'fin_odeme_plani', 'fin_tekrarlanan', 'fin_transferler', 'fin_borclandirma'];
+      const tables = ['clients', 'staff', 'tasks', 'leads', 'ideas', 'posts', 'media', 'shoots', 'notlar', 'ekip_isleri', 'portfolyo', 'publishes', 'social_reports', 'inventory', 'pricing_packages', 'pricing_addons', 'pricing_quotes', 'panel_settings', 'blog_yazilari', 'client_payments', 'client_invoices', 'invoices', 'piece_jobs', 'company_incomes', 'company_expenses', 'accounting_entries', 'accounting_documents', 'staff_leave', 'bank_accounts', 'bank_transactions', 'client_finance', 'conversations', 'conversation_members', 'staff_messages', 'messages', 'sent_mails', 'fin_kalemler', 'fin_cariler', 'fin_gider_faturalari', 'fin_odeme_plani', 'fin_tekrarlanan', 'fin_transferler', 'fin_borclandirma'];
       const backup = { exportedAt: new Date().toISOString(), tables: {} };
       for (const t of tables) {
         // Tek istekte en çok 1000 satır gelir; tablonun tamamını sayfa sayfa al
@@ -15193,6 +15197,7 @@ export default function App() {
   });
   const perms = currentStaff ? getPerms(currentStaff) : null;
   const notBilgi = useNotlar(currentStaff);
+  const onay = useOnay(!!perms?.isAdmin);
   // Yetkisi olmayan sayfa açılmaz, Ana Sayfa gösterilir
   const page = !perms || canAccessPage(rawPage, perms) ? rawPage : 'dashboard';
   const [clients, setClientsHam] = useState([]);
@@ -15482,6 +15487,9 @@ export default function App() {
                   {item.id==="messages" && unreadMsgs>0 && (
                     <span style={{minWidth:18,height:18,padding:"0 5px",borderRadius:9,background:T.amber,color:"#fff",fontSize:10.5,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center"}}>{unreadMsgs}</span>
                   )}
+                  {item.id==="onay" && onay.bekleyen>0 && (
+                    <span style={{minWidth:18,height:18,padding:"0 5px",borderRadius:9,background:T.amber,color:"#fff",fontSize:10.5,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center"}}>{onay.bekleyen}</span>
+                  )}
                   {item.id==="notlar" && notBilgi.bugunluk.length>0 && (
                     <span style={{minWidth:18,height:18,padding:"0 5px",borderRadius:9,background:T.amber,color:"#fff",fontSize:10.5,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center"}}>{notBilgi.bugunluk.length}</span>
                   )}
@@ -15538,6 +15546,7 @@ export default function App() {
       </div>
       <div style={{flex:1,overflow:"auto",padding:isMobile?14:"28px 32px"}}>
         {page==="dashboard"&&<DashboardPage clients={clients} staff={staff} tasks={tasks} setPage={setPage} perms={perms} allClients={allClients} allStaff={allStaff} refreshData={refreshData} currentStaff={currentStaff} notBilgi={notBilgi}/>}
+        {page==="onay"&&perms.isAdmin&&<OnayPage onay={onay}/>}
         {page==="notlar"&&<NotlarPage notBilgi={notBilgi} clients={clients} staff={staff} currentStaff={currentStaff} perms={perms}/>}
         {page==="clients"&&<ClientsPage clients={clients} setClients={setClients} allClients={allClients} perms={perms} currentStaff={currentStaff}/>}
         {page==="leads"&&<LeadsPage refreshData={refreshData} currentStaff={currentStaff}/>}
