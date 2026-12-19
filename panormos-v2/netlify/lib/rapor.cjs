@@ -62,7 +62,7 @@ async function gunlukRapor({ bugun = bugunTr() } = {}) {
     oku("görüşmeler", `gorusmeler?durum=eq.bekliyor&randevu_zamani=gte.${encodeURIComponent(gunBasi(bugun))}&randevu_zamani=lt.${encodeURIComponent(gunBasi(yarin))}&select=firma_adi,randevu_zamani,yetkili&order=randevu_zamani`),
     oku("notlar", `notlar?yapildi=eq.false&zaman=lt.${encodeURIComponent(gunBasi(yarin))}&select=metin,atananlar,olusturan_id,client_id,zaman&order=zaman`),
     oku("onay işleri", "ekip_isleri?durum=in.(bekliyor,onay,revize)&select=departman,baslik,durum,acil"),
-    oku("afiş istekleri", "afis_istekleri?durum=in.(bekliyor,hazirlaniyor,onayda,revize)&select=baslik,client_id,durum,teslim"),
+    oku("afiş istekleri", "afis_istekleri?durum=in.(bekliyor,hazirlaniyor,onayda,revize)&select=baslik,client_id,durum,teslim,is_turu"),
     oku("paylaşım hakları", `publishes?published_at=gte.${encodeURIComponent(gunBasi(gunEkle(bugun, -45)))}&select=client_id,platform,content_type,quantity,published_at`),
   ]);
   const musteriler = tumMusteriler.filter(ajansMusterisi), hesaptaki = {};
@@ -119,7 +119,7 @@ async function gunlukRapor({ bugun = bugunTr() } = {}) {
     if (c.gun <= yarin) ver("Çekim ve video", "Prodüksiyon sorumlusu", `${c.gun === bugun ? "Bugün" : "Yarın"} ${c.saat} ${c.musteri}: ${c.is}${c.kisi ? ` (${c.kisi})` : ", kimin gideceği yazılmamış"}`, !c.kisi);
     if (!c.fikirler.length && !c.not.trim()) ver("Strateji ve içerik", "Strateji uzmanı", `${c.musteri}: ${c.gun} çekimi için içerik yok, fikir hazırlanmalı`, c.gun <= yarin);
   }
-  for (const a of afisler) if (a.durum !== "onayda") ver("Tasarım", "Grafik ve hareketli grafik tasarımcısı", `${a.client_id ? ad(a.client_id) + ": " : ""}${a.baslik} afişi${a.durum === "revize" ? " (revize)" : ""}${a.teslim ? `, teslim ${a.teslim}` : ""}`, !!a.teslim && a.teslim <= yarin);
+  for (const a of afisler) if (a.durum !== "onayda") ver("Tasarım", "Grafik ve hareketli grafik tasarımcısı", `${a.client_id ? ad(a.client_id) + ": " : ""}${a.baslik} ${{ video: "videosu", tasarim: "tasarımı" }[a.is_turu] || "afişi"}${a.durum === "revize" ? " (revize)" : ""}${a.teslim ? `, teslim ${a.teslim}` : ""}`, !!a.teslim && a.teslim <= yarin);
   for (const i of isler.filter(i => i.durum !== "bekliyor")) ver(i.departman, "", `${i.baslik}${i.durum === "revize" ? " (revize)" : ""}`);
 
   const insanlar = ekip.map(s => ({ ad: s.name, isler: [...cekimAktif.filter(c => c.shoot_date === bugun && c.assigned_to === s.id).map(c => `Çekim ${(c.shoot_time || "").slice(0, 5)} ${ad(c.client_id)}: ${c.title || ""}`), ...notlar.filter(n => (n.atananlar || []).includes(s.id) || (!(n.atananlar || []).length && n.olusturan_id === s.id)).map(n => `Not: ${[...n.metin].slice(0, 120).join("")}`)] })).filter(x => x.isler.length);
