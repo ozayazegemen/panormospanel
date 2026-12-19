@@ -145,12 +145,14 @@ function bulgular({ medya, takipci, kota, hesap, bugun }) {
   const B = [], ekle = (onem, baslik, kanit, yap) => B.push({ onem, baslik, kanit, yap });
   const l = [...new Map(medya.filter(x => x.tur !== "story").map(x => [x.id, { ...x, gun: trGun(x.zaman), izlenme: Number(x.goruntulenme) || Number(x.erisim) || 0, etk: ["begeni", "yorum", "kaydetme", "paylasim"].reduce((s, k) => s + (Number(x[k]) || 0), 0) }])).values()].filter(x => x.gun >= gunEkle(bugun, -90)).sort((a, b) => a.gun < b.gun ? -1 : 1);
   const son30 = l.filter(x => x.gun >= gunEkle(bugun, -30)), onceki = l.filter(x => x.gun < gunEkle(bugun, -30));
-  const olgun = l.filter(x => x.gun <= gunEkle(bugun, -3)), normal = ortanca(olgun.map(x => x.izlenme));
+  const olgun = l.filter(x => x.gun <= gunEkle(bugun, -3)), izlenmeYok = olgun.length > 0 && !olgun.some(x => x.izlenme > 0), normal = izlenmeYok ? null : ortanca(olgun.map(x => x.izlenme));
   const tur = (t) => olgun.filter(x => x.tur === t), say = (n) => Math.round(n).toLocaleString("tr-TR");
   const oran = (x) => Number(x.erisim) ? x.etk / Number(x.erisim) * 100 : NaN;
   const turler = ["reels", "carousel", "post"].map(t => ({ tur: TUR_AD[t], adet: tur(t).length, izlenme: Math.round(ortanca(tur(t).map(x => x.izlenme)) || 0), etkilesim: Number((ortanca(tur(t).map(oran)) || 0).toFixed(1)) })).filter(x => x.adet);
   if (!l.length) ekle("yuksek", "Son 90 günde hiç paylaşım yok", "0 paylaşım", "Haftada en az 3 paylaşımla hesabı yeniden hareketlendirin.");
   else {
+    // Instagram sayı vermediyse "0 izleniyor" denmez; izlenmeye dayanan bulgular çıkarılmaz
+    if (izlenmeYok) ekle("orta", "İzlenme sayıları okunamıyor", `${olgun.length} paylaşımın hiçbirinde izlenme sayısı gelmedi`, "Hesabın Instagram bağlantısı ve istatistik izni kontrol edilmeli; bu hesapta izlenme yorumu yapılamaz.");
     const sonGun = gunFarki(l[l.length - 1].gun, bugun);
     if (sonGun >= 5) ekle("yuksek", "Hesap sessiz kalmış", `Son paylaşım ${sonGun} gün önce`, "Bu hafta için hemen 2-3 paylaşım planlayın.");
     let ara = 0; for (let i = 1; i < l.length; i++) ara = Math.max(ara, gunFarki(l[i - 1].gun, l[i].gun));
@@ -175,7 +177,7 @@ function bulgular({ medya, takipci, kota, hesap, bugun }) {
   let hareket = null;
   if (t.length > 1) {
     hareket = { bas: t[0].takipci, son: t[t.length - 1].takipci, fark: t[t.length - 1].takipci - t[0].takipci, gun: gunFarki(t[0].gun, t[t.length - 1].gun) };
-    if (hareket.gun >= 14 && hareket.fark < 0) ekle("yuksek", "Takipçi kaybediliyor", `${hareket.gun} günde ${say(-hareket.fark)} takipçi azalmış`, "Yeni kişilere ulaşan reels sayısını artırın, yerel hedefli küçük bir reklam düşünün.");
+    if (hareket.gun >= 14 && hareket.fark <= -5) ekle("yuksek", "Takipçi kaybediliyor", `${hareket.gun} günde ${say(-hareket.fark)} takipçi azalmış`, "Yeni kişilere ulaşan reels sayısını artırın, yerel hedefli küçük bir reklam düşünün.");
     else if (hareket.gun >= 14 && hareket.fark / Math.max(1, hareket.bas) / hareket.gun * 30 < 0.01) ekle("orta", "Takipçi artışı durmuş", `${hareket.gun} günde ${say(hareket.fark)} yeni takipçi (toplam ${say(hareket.son)})`, "Ortak paylaşım, konum etiketi ve yeni kişilere ulaşan reels kullanın.");
   }
   const sira = { yuksek: 0, orta: 1, dusuk: 2 };
