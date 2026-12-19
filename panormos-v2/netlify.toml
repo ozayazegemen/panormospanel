@@ -70,3 +70,7 @@
 # Instagram takipçi arşivi: her gece 23:30 (Türkiye) bağlı müşterilerin takipçi sayısı ve günlük hareket
 [functions."takipci-gunluk"]
   schedule = "30 20 * * *"
+
+# Günlük rapor: her sabah 09:00 (Türkiye saati) dünün sonuçları ve bugünün planı
+[functions."gunluk-rapor"]
+  schedule = "0 6 * * *"

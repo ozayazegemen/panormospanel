@@ -6,6 +6,8 @@ import Kartvizit, { EkipSayfasi } from "./Kartvizit.jsx";
 import KartvizitPage from "./KartvizitPanel.jsx";
 import PlanlayiciPage, { InstagramIstatistik, GorselStudyosu } from "./Planlayici.jsx";
 import ReklamlarPage from "./Reklamlar.jsx";
+import RaporlarPage from "./Raporlar.jsx";
+import AfisStudyoPage from "./AfisStudyo.jsx";
 import OnayPage, { useOnay } from "./Onay.jsx";
 import NotlarPage, { useNotlar, BanaNotlar, zamanYaz } from "./Notlar.jsx";
 import { QrMusteriGiris, QrMusteriPanelSayfa, QrMusteriKayit } from "./QrMusteri.jsx";
@@ -3204,6 +3206,7 @@ function IdeasPage({ currentStaff, clients }) {
   const [modal, setModal] = useState(false);
   const [form, setForm] = useState({});
   const [filterClient, setFilterClient] = useState("all");
+  const [acikMusteri, setAcikMusteri] = useState(null); // fikirleri açık olan müşteri
 
   const load = async () => {
     const { data } = await supabase.from('ideas').select('*').is('deleted_at', null).order('created_at', { ascending: false });
@@ -3245,6 +3248,10 @@ function IdeasPage({ currentStaff, clients }) {
     load();
   };
 
+  // Müşteri adına göre gruplar (alfabetik; müşterisizler sonda)
+  const gruplar = Object.entries(ideas.filter(i => filterClient==="all" || (filterClient==="__none__" ? !i.client_name : i.client_name===filterClient)).reduce((a, i) => { const k = (i.client_name || "").trim(); (a[k] = a[k] || []).push(i); return a; }, {}))
+    .map(([ad, liste]) => ({ ad, liste })).sort((a, b) => !a.ad ? 1 : !b.ad ? -1 : a.ad.localeCompare(b.ad, "tr"));
+
   return <div>
     <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:12,marginBottom:24}}>
       <StatCard label="Toplam Fikir" value={ideas.length} />
@@ -3279,14 +3286,21 @@ function IdeasPage({ currentStaff, clients }) {
     ) : ideas.length === 0 ? (
       <div style={{textAlign:"center",color:T.textMuted,padding:40}}>Henüz fikir yok. "💡 Yeni Fikir Ekle" ile başla!</div>
     ) : (
-      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(280px,1fr))",gap:16}}>
-        {ideas.filter(idea => filterClient==="all" || (filterClient==="__none__" ? !idea.client_name : idea.client_name===filterClient)).map(idea => (
+      <div>
+        {gruplar.map(g => { const acik = filterClient !== "all" || acikMusteri === g.ad; return (
+          <div key={g.ad || "genel"} style={{background:T.bgCard,border:`1.5px solid ${T.cardBorder}`,borderRadius:16,marginBottom:10}}>
+            <button type="button" aria-expanded={acik} onClick={()=>setAcikMusteri(acikMusteri === g.ad ? null : g.ad)} style={{width:"100%",display:"flex",alignItems:"center",gap:12,padding:"15px 18px",background:"none",border:"none",cursor:"pointer",textAlign:"left",color:T.textPrimary,fontFamily:"inherit"}}>
+              <span style={{flex:1,minWidth:0,fontSize:15,fontWeight:800}}>{g.ad || "Genel (müşterisiz)"}</span>
+              <span style={{fontSize:12.5,fontWeight:700,color:T.textSecondary}}>{g.liste.length} fikir</span>
+              <span aria-hidden="true" style={{fontSize:18,color:T.textMuted,transform:acik?"rotate(90deg)":"none"}}>›</span>
+            </button>
+            {acik && <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(280px,100%),1fr))",gap:14,padding:"0 18px 18px"}}>
+        {g.liste.map(idea => (
           <Card key={idea.id} style={{padding:20}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:12,gap:8}}>
               <div style={{fontSize:13,fontWeight:600,color:T.textPrimary,flex:1}}>{idea.title}</div>
               <Badge status={idea.status} />
             </div>
-            {idea.client_name && <div style={{display:"inline-block",fontSize:11,fontWeight:700,padding:"3px 10px",borderRadius:6,background:T.indigoDim,color:T.indigoText,marginBottom:10}}>🏢 {idea.client_name}</div>}
             <div style={{fontSize:12,color:T.textMuted,marginBottom:12,whiteSpace:"pre-wrap"}}>{idea.description}</div>
             {idea.created_by && <div style={{fontSize:11,color:T.textMuted,marginBottom:10,fontWeight:600}}>👤 {idea.created_by}{idea.created_at?` · ${new Date(idea.created_at).toLocaleDateString("tr-TR")}`:""}</div>}
             <div style={{display:"flex",gap:6,alignItems:"center",justifyContent:"space-between"}}>
@@ -3298,6 +3312,10 @@ function IdeasPage({ currentStaff, clients }) {
             </div>
           </Card>
         ))}
+            </div>}
+          </div>
+        ); })}
+        {gruplar.length === 0 && <div style={{textAlign:"center",color:T.textMuted,padding:40}}>Bu müşteri için fikir yok.</div>}
       </div>
     )}
 
@@ -6835,7 +6853,7 @@ function getPerms(s) {
 // Menüde görünürlük ve sayfanın açılabilmesi (URL/hash ile gelinse bile) aynı kurala bağlı
 function canAccessPage(id, perms) {
   if (id === 'tasks') return false; // Görevler 12.12.2026'da kaldırıldı (yerine Notlar); kayıtlar duruyor, geri açmak için bu satırı silin
-  if (id === 'onay') return perms.isAdmin;
+  if (id === 'onay' || id === 'raporlar') return perms.isAdmin;
   if (id === 'staff') return perms.manageStaff;
   if (id === 'pricing') return perms.finance || perms.manageClients;
   if (id === 'reports') return perms.reports;
@@ -6875,12 +6893,14 @@ const NAV=[
   {id:"staff",label:"Çalışanlar",icon:"👥"},
   {id:"emlakpanelim",label:"Emlak Panelim",icon:"🏘️"},
   {id:"onay",label:"Onay",icon:"✅"},
+  {id:"raporlar",label:"Raporlar",icon:"📈"},
+  {id:"afis",label:"Afiş Stüdyosu",icon:"🎞️"},
 ];
 
 // Menü bölümleri (sırası ve başlıkları)
 const NAV_GROUPS = [
-  { label: "", ids: ["dashboard", "onay"] },
-  { label: "İş Takibi", ids: ["clients", "leads", "gorusmeler", "calendar", "shoots", "tasks", "notlar", "planlayici", "reklamlar", "ideas"] },
+  { label: "", ids: ["dashboard", "raporlar", "onay"] },
+  { label: "İş Takibi", ids: ["clients", "leads", "gorusmeler", "calendar", "shoots", "tasks", "notlar", "planlayici", "reklamlar", "ideas", "afis"] },
   { label: "İçerik ve İletişim", ids: ["messages", "mail", "blog", "portfolyo"] },
   { label: "Ürünlerimiz", ids: ["qrmenu", "kartvizit", "haber266", "veteriner", "emlakpanelim"] },
   { label: "Finans", ids: ["pricing", "accounting", "yearly"] },
@@ -6899,6 +6919,8 @@ const NAV_ICON_PATHS = {
   shoots: <><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13" r="3.5" /></>,
   ideas: <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z" />,
   tasks: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="m8 12 2.5 2.5L16 9" /></>,
+  raporlar: <path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-3" />,
+  afis: <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="m10 9 5 3-5 3z" /></>,
   onay: <><rect x="3" y="3" width="18" height="18" rx="3" /><path d="m8 12 3 3 5-6" /></>,
   notlar: <><path d="M5 3h14a1 1 0 0 1 1 1v11l-6 6H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" /><path d="M14 21v-6h6M8 8h8M8 12h5" /></>,
   planlayici: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4M12 13v4l2.5 1.5" /></>,
@@ -12906,7 +12928,7 @@ function YearlyBackupPage({ clients, staff, tasks, perms }) {
   const backupAll = async () => {
     setBacking(true);
     try {
-      const tables = ['clients', 'staff', 'tasks', 'leads', 'ideas', 'posts', 'media', 'shoots', 'notlar', 'ekip_isleri', 'portfolyo', 'publishes', 'social_reports', 'inventory', 'pricing_packages', 'pricing_addons', 'pricing_quotes', 'panel_settings', 'blog_yazilari', 'client_payments', 'client_invoices', 'invoices', 'piece_jobs', 'company_incomes', 'company_expenses', 'accounting_entries', 'accounting_documents', 'staff_leave', 'bank_accounts', 'bank_transactions', 'client_finance', 'conversations', 'conversation_members', 'staff_messages', 'messages', 'sent_mails', 'fin_kalemler', 'fin_cariler', 'fin_gider_faturalari', 'fin_odeme_plani', 'fin_tekrarlanan', 'fin_transferler', 'fin_borclandirma'];
+      const tables = ['clients', 'staff', 'tasks', 'leads', 'ideas', 'posts', 'media', 'shoots', 'notlar', 'ekip_isleri', 'ekip_raporlari', 'afis_istekleri', 'portfolyo', 'publishes', 'social_reports', 'inventory', 'pricing_packages', 'pricing_addons', 'pricing_quotes', 'panel_settings', 'blog_yazilari', 'client_payments', 'client_invoices', 'invoices', 'piece_jobs', 'company_incomes', 'company_expenses', 'accounting_entries', 'accounting_documents', 'staff_leave', 'bank_accounts', 'bank_transactions', 'client_finance', 'conversations', 'conversation_members', 'staff_messages', 'messages', 'sent_mails', 'fin_kalemler', 'fin_cariler', 'fin_gider_faturalari', 'fin_odeme_plani', 'fin_tekrarlanan', 'fin_transferler', 'fin_borclandirma'];
       const backup = { exportedAt: new Date().toISOString(), tables: {} };
       for (const t of tables) {
         // Tek istekte en çok 1000 satır gelir; tablonun tamamını sayfa sayfa al
@@ -15546,6 +15568,8 @@ export default function App() {
       </div>
       <div style={{flex:1,overflow:"auto",padding:isMobile?14:"28px 32px"}}>
         {page==="dashboard"&&<DashboardPage clients={clients} staff={staff} tasks={tasks} setPage={setPage} perms={perms} allClients={allClients} allStaff={allStaff} refreshData={refreshData} currentStaff={currentStaff} notBilgi={notBilgi}/>}
+        {page==="raporlar"&&perms.isAdmin&&<RaporlarPage/>}
+        {page==="afis"&&<AfisStudyoPage clients={clients} currentStaff={currentStaff}/>}
         {page==="onay"&&perms.isAdmin&&<OnayPage onay={onay}/>}
         {page==="notlar"&&<NotlarPage notBilgi={notBilgi} clients={clients} staff={staff} currentStaff={currentStaff} perms={perms}/>}
         {page==="clients"&&<ClientsPage clients={clients} setClients={setClients} allClients={allClients} perms={perms} currentStaff={currentStaff}/>}

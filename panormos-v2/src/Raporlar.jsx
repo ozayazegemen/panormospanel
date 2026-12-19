@@ -1,0 +1,157 @@
+import { useCallback, useEffect, useState } from "react";
+import { supabase } from "./supabaseClient";
+import { T } from "./theme";
+import { Btn, Select, StatCard, swalAlert, panelFetch } from "./App.jsx";
+
+// Panel → Raporlar: her sabah 09:00'da hazırlanan günlük rapor (dün + bugünün planı) ve müşteri hesap taraması.
+// Veriyi sunucu yazar (netlify/lib/rapor.cjs), yalnızca yönetici okur. Tablo: supabase/ekip-kurulum-2.sql
+
+const say = (n) => n === null || n === undefined ? "–" : Number(n).toLocaleString("tr-TR");
+const fark = (n) => n === null || n === undefined ? "–" : n > 0 ? `+${say(n)}` : say(n);
+const farkRenk = (n) => n > 0 ? T.greenText : n < 0 ? T.redText : T.textSecondary;
+const gunAdi = (g, kisa) => { const [y, a, d] = g.split("-").map(Number); return new Date(y, a - 1, d).toLocaleDateString("tr-TR", kisa ? { day: "numeric", month: "long", weekday: "short" } : { day: "numeric", month: "long", weekday: "long" }); };
+const guvenli = (u) => /^https:\/\//.test(u || "") ? u : null;
+
+function Bolum({ baslik, children }) {
+  return <section style={{ background: T.bgCard, border: `1.5px solid ${T.cardBorder}`, borderRadius: 16, padding: "16px 18px", marginBottom: 14 }}>
+    <h2 style={{ margin: "0 0 10px", fontSize: 16, fontWeight: 800, color: T.textPrimary }}>{baslik}</h2>{children}
+  </section>;
+}
+const Satir = ({ children }) => <div style={{ borderTop: `1px solid ${T.border}`, padding: "9px 0", fontSize: 13.5, lineHeight: 1.5, color: T.textSecondary, overflowWrap: "anywhere" }}>{children}</div>;
+const Yok = ({ children }) => <div style={{ fontSize: 13.5, color: T.textMuted }}>{children}</div>;
+const Kalin = ({ children, renk }) => <b style={{ color: renk || T.textPrimary }}>{children}</b>;
+// Açılır satır: müşteri adı ve özeti görünür, tıklayınca ayrıntı açılır
+function Acilir({ baslik, sag, children, acikBasla = false }) {
+  const [acik, setAcik] = useState(acikBasla);
+  return <div style={{ borderTop: `1px solid ${T.border}` }}>
+    <button type="button" aria-expanded={acik} onClick={() => setAcik(!acik)} style={{ width: "100%", display: "flex", gap: 10, alignItems: "center", background: "none", border: "none", padding: "12px 0", cursor: "pointer", textAlign: "left", fontFamily: "inherit", color: T.textPrimary }}>
+      <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 700 }}>{baslik}</span><span style={{ fontSize: 12.5, color: T.textSecondary, textAlign: "right" }}>{sag}</span>
+      <span aria-hidden="true" style={{ color: T.textMuted, fontSize: 17, transform: acik ? "rotate(90deg)" : "none" }}>›</span>
+    </button>
+    {acik && <div style={{ paddingBottom: 10 }}>{children}</div>}
+  </div>;
+}
+
+function Gunluk({ v }) {
+  const o = v.ozet, dep = Object.entries(v.dagitim || {});
+  const hareketli = v.dunku.filter(r => r.paylasimlar.length || r.hikaye || r.hatalar.length || r.takipciFark), sessiz = v.dunku.filter(r => r.bagli && !hareketli.includes(r)), bagsiz = v.dunku.filter(r => !r.bagli);
+  const cekim = (c) => <><Kalin>{c.saat} {c.musteri}</Kalin>: {c.is}{c.yer && `, ${c.yer}`}. {c.kisi ? `Giden: ${c.kisi}` : <Kalin renk={T.redText}>Kimin gideceği yazılmamış</Kalin>}</>;
+  return <>
+    {v.eksik?.length > 0 && <div style={{ fontSize: 13, color: T.redText, marginBottom: 12 }}>Okunamayan bölümler: {v.eksik.join(", ")}. Bu raporda eksik olabilir.</div>}
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10, marginBottom: 16 }}>
+      <StatCard label="Dün paylaşım" value={say(o.paylasim)} sub={o.hikaye ? `ve ${o.hikaye} hikâye` : ""} />
+      <StatCard label="Dünkü paylaşımların izlenmesi" value={say(o.izlenme)} color={T.indigo} />
+      <StatCard label="Takipçi değişimi" value={fark(o.takipciFark)} color={o.takipciFark < 0 ? T.red : T.green} />
+      <StatCard label="Bugün çekim" value={say(o.bugunCekim)} color={T.violet} />
+      <StatCard label="Bugün planlı paylaşım" value={say(o.bugunPaylasim)} color={T.amber} />
+    </div>
+    <Bolum baslik={`Bugünün planı: ${gunAdi(v.bugun)}`}>
+      {v.bugunCekim.map((c, i) => <Satir key={"c" + i}>Çekim {cekim(c)}</Satir>)}
+      {v.gorusmeler.map((g, i) => <Satir key={"g" + i}>Görüşme <Kalin>{g.saat} {g.firma}</Kalin>{g.yetkili && `, ${g.yetkili}`}</Satir>)}
+      {v.bugunPlan.map((p, i) => <Satir key={"p" + i}>Paylaşım <Kalin>{p.saat} {p.musteri}</Kalin>: {p.tur}{p.aciklama && `, ${p.aciklama}`}</Satir>)}
+      {!v.bugunCekim.length && !v.gorusmeler.length && !v.bugunPlan.length && <Yok>Bugün için kayıtlı çekim, görüşme ya da paylaşım yok.</Yok>}
+      {v.insanlar.map(k => <Satir key={k.ad}><Kalin>{k.ad}</Kalin>{k.isler.map((x, i) => <div key={i}>{x}</div>)}</Satir>)}
+    </Bolum>
+    <Bolum baslik="Müdürün iş dağıtımı">
+      {dep.length ? dep.map(([d, l]) => <Acilir key={d} baslik={d} sag={`${l.length} iş${l.some(x => x.acil) ? ", acil var" : ""}`} acikBasla={l.some(x => x.acil)}>
+        {[...l].sort((a, b) => b.acil - a.acil).map((x, i) => <div key={i} style={{ fontSize: 13.5, lineHeight: 1.5, color: T.textSecondary, padding: "4px 0" }}>{x.acil && <Kalin renk={T.redText}>Acil: </Kalin>}{x.is}</div>)}
+      </Acilir>) : <Yok>Bugün dağıtılacak açık iş bulunmadı.</Yok>}
+    </Bolum>
+    <Bolum baslik="Önümüzdeki 7 günün çekimleri ve içerikleri">
+      {v.cekimTakvimi.length ? v.cekimTakvimi.map((c, i) => <Satir key={i}>
+        <Kalin>{gunAdi(c.gun, true)}</Kalin> · {cekim(c)}
+        {c.not && <div>Not: {c.not}</div>}
+        {c.fikirler.length ? <div>Çekilebilecek fikirler: {c.fikirler.map(f => f.baslik).join(" · ")}</div> : !c.not && <div style={{ color: T.redText }}>İçerik hazır değil, bu müşteri için bekleyen fikir yok.</div>}
+      </Satir>) : <Yok>Önümüzdeki 7 gün için kayıtlı çekim yok.</Yok>}
+    </Bolum>
+    <Bolum baslik={`Dün müşterilerde ne oldu: ${gunAdi(v.dun)}`}>
+      {v.yapilamayan.map((p, i) => <Satir key={i}><Kalin renk={T.redText}>Paylaşılamadı:</Kalin> {p.musteri}, {p.zaman} {p.tur}. {p.hata}</Satir>)}
+      {v.dunCekim.map((c, i) => <Satir key={"d" + i}>Çekim {cekim(c)} · {c.bitti ? "Yapıldı" : <Kalin renk={T.redText}>Yapıldı diye işaretlenmemiş</Kalin>}</Satir>)}
+      {hareketli.map(r => <Acilir key={r.id} baslik={r.musteri} sag={<>{r.paylasimlar.length} paylaşım{r.hikaye ? `, ${r.hikaye} hikâye` : ""} · takipçi <span style={{ color: farkRenk(r.takipciFark), fontWeight: 700 }}>{fark(r.takipciFark)}</span></>}>
+        {r.takipci !== null && <div style={{ fontSize: 13, color: T.textSecondary }}>Toplam {say(r.takipci)} takipçi{r.takipciHafta && `, son ${r.takipciHafta.gun} günde ${fark(r.takipciHafta.fark)}`}</div>}
+        {r.paylasimlar.map((p, i) => <div key={i} style={{ fontSize: 13.5, lineHeight: 1.5, color: T.textSecondary, paddingTop: 8 }}><Kalin>{p.saat} {p.tur}</Kalin>{p.hesap && ` @${p.hesap}`}: {say(p.izlenme)} izlenme, {say(p.begeni)} beğeni, {say(p.yorum)} yorum, {say(p.kaydetme)} kaydetme, {say(p.gonderme)} gönderme{p.aciklama && <div style={{ color: T.textMuted }}>{p.aciklama}</div>}{guvenli(p.baglanti) && <a href={p.baglanti} target="_blank" rel="noopener noreferrer" style={{ color: T.amberText, fontWeight: 700 }}>Instagram'da aç</a>}</div>)}
+        {r.hatalar.map((h, i) => <div key={i} style={{ fontSize: 13, color: T.redText, paddingTop: 6 }}>{h}</div>)}
+      </Acilir>)}
+      {sessiz.length > 0 && <Satir><Kalin>Dün paylaşım yapılmayanlar:</Kalin> {sessiz.map(r => r.musteri).join(", ")}</Satir>}
+      {bagsiz.length > 0 && <Satir><Kalin>Instagram'ı panele bağlı olmayanlar:</Kalin> {bagsiz.map(r => r.musteri).join(", ")}</Satir>}
+    </Bolum>
+    <Bolum baslik="Anlaşma adetleri">
+      <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 8 }}>Panelde kayıtlı Instagram paylaşımlarına göre. Panele girilmeyen paylaşımlar sayılmaz.</div>
+      {v.durumlar.length ? v.durumlar.map(d => <Satir key={d.musteri}><Kalin>{d.musteri}</Kalin> (döneme {d.kalanGun} gün var): {d.kalemler.map(k => `${k.yapilan}/${k.anlasma} ${k.tur.toLocaleLowerCase("tr-TR")}`).join(", ")}</Satir>) : <Yok>Aylık adet girilmiş müşteri yok.</Yok>}
+    </Bolum>
+  </>;
+}
+
+const ONEM = { yuksek: ["Önemli", "redText"], orta: ["Orta", "amberText"], dusuk: ["Küçük", "textMuted"] };
+function HesapSorunlari({ r }) {
+  const v = r.veri, y = r.yorum, toplam = v.hesaplar.reduce((s, h) => s + (h.bulgular || []).length, 0), agir = v.hesaplar.reduce((s, h) => s + (h.bulgular || []).filter(b => b.onem === "yuksek").length, 0);
+  return <Acilir baslik={v.musteri} sag={!v.bagli ? "Instagram bağlı değil" : v.hesaplar.every(h => h.hata) ? "Okunamadı" : toplam ? <>{toplam} sorun{agir > 0 && <span style={{ color: T.redText, fontWeight: 700 }}>, {agir} önemli</span>}</> : "Sorun bulunmadı"}>
+    {!v.bagli && <Yok>Bu müşterinin Instagram hesabı panele bağlanınca taranabilir.</Yok>}
+    {y && <div style={{ background: T.bgInput, border: `1px solid ${T.border}`, borderRadius: 12, padding: "12px 14px", marginBottom: 12, fontSize: 13.5, lineHeight: 1.6, color: T.textSecondary }}>
+      <div style={{ color: T.textPrimary, fontWeight: 700 }}>{y.ozet}</div>
+      {[["Neden izlenmiyor?", y.izlenme], ["Neden takipçi gelmiyor?", y.takipci]].map(([b, m]) => m && <div key={b} style={{ marginTop: 8 }}><Kalin>{b}</Kalin> {m}</div>)}
+      {y.yapilacak?.length > 0 && <div style={{ marginTop: 8 }}><Kalin>Yapılacaklar</Kalin><ol style={{ margin: "4px 0 0", paddingLeft: 20 }}>{y.yapilacak.map((x, i) => <li key={i}>{x}</li>)}</ol></div>}
+    </div>}
+    {v.hesaplar.map((h, i) => <div key={i} style={{ marginBottom: 12 }}>
+      {h.hesap && <div style={{ fontSize: 13.5, fontWeight: 800, color: T.textPrimary }}>@{h.hesap}</div>}
+      {h.hata ? <div style={{ fontSize: 13, color: T.redText }}>Okunamadı: {h.hata}</div> : <>
+        <div style={{ fontSize: 13, color: T.textSecondary, margin: "2px 0 6px" }}>{say(h.sayilar.takipci)} takipçi · 90 günde {h.sayilar.paylasim90} paylaşım · tipik izlenme {say(h.sayilar.normal)}{h.sayilar.turler.map(t => ` · ${t.tur} ${say(t.izlenme)}`).join("")}</div>
+        {h.bulgular.map((b, k) => <Satir key={k}><Kalin renk={T[ONEM[b.onem][1]]}>{ONEM[b.onem][0]}: </Kalin><Kalin>{b.baslik}.</Kalin> {b.kanit}.<div>Yapılacak: {b.yap}</div></Satir>)}
+        {h.iyi?.length > 0 && <Satir><Kalin>En çok izlenenler</Kalin>{h.iyi.slice(0, 3).map((p, k) => <div key={k}>{say(p.izlenme)} · {p.tur}, {gunAdi(p.gun, true)}: {guvenli(p.baglanti) ? <a href={p.baglanti} target="_blank" rel="noopener noreferrer" style={{ color: T.amberText }}>{p.aciklama.slice(0, 70) || "Paylaşımı aç"}</a> : p.aciklama.slice(0, 70)}</div>)}</Satir>}
+      </>}
+    </div>)}
+  </Acilir>;
+}
+
+export default function RaporlarPage() {
+  const [sekme, setSekme] = useState("gunluk");
+  const [gunler, setGunler] = useState(null);
+  const [gun, setGun] = useState("");
+  const [rapor, setRapor] = useState(null);
+  const [hesaplar, setHesaplar] = useState(null);
+  const [hata, setHata] = useState("");
+  const [mesaj, setMesaj] = useState("");
+  const yukle = useCallback(async () => {
+    const [g, h] = await Promise.all([
+      supabase.from("ekip_raporlari").select("gun,guncellendi_at").eq("tur", "gunluk").order("gun", { ascending: false }).limit(60),
+      supabase.from("ekip_raporlari").select("*").eq("tur", "hesap"),
+    ]);
+    const e = g.error || h.error;
+    if (e) return setHata(e.message);
+    setHata(""); setGunler(g.data); setGun(x => x && g.data.some(d => d.gun === x) ? x : g.data[0]?.gun || "");
+    const agirlik = (r) => r.veri.hesaplar.reduce((s, x) => s + (x.bulgular || []).reduce((t, b) => t + ({ yuksek: 100, orta: 10, dusuk: 1 })[b.onem], 0), 0);
+    setHesaplar(h.data.sort((a, b) => agirlik(b) - agirlik(a) || a.veri.musteri.localeCompare(b.veri.musteri, "tr")));
+  }, []);
+  useEffect(() => { yukle(); const b = () => { if (document.visibilityState === "visible") yukle(); }; document.addEventListener("visibilitychange", b); return () => document.removeEventListener("visibilitychange", b); }, [yukle]);
+  const surum = gunler?.find(d => d.gun === gun)?.guncellendi_at;
+  useEffect(() => {
+    if (!gun) return;
+    let iptal = false;
+    supabase.from("ekip_raporlari").select("veri,guncellendi_at").eq("anahtar", `gunluk:${gun}`).maybeSingle().then(({ data, error }) => { if (iptal) return; if (error) setHata(error.message); else setRapor(data); });
+    return () => { iptal = true; };
+  }, [gun, surum]);
+  const yenidenYap = async (is) => {
+    const r = await panelFetch("/.netlify/functions/rapor-background", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ is }) }).catch(() => null);
+    if (!r?.ok) return swalAlert("Başlatılamadı. Biraz sonra tekrar deneyin.");
+    setMesaj(is === "hesap" ? "Hesaplar taranıyor, birkaç dakika sürer. Bitince liste yenilenir." : "Rapor yenileniyor, yarım dakika kadar sürer.");
+    [20, 40, 90, 180, 300].forEach(s => setTimeout(yukle, s * 1000)); setTimeout(() => setMesaj(""), (is === "hesap" ? 300 : 40) * 1000);
+  };
+  const saat = (z) => new Date(z).toLocaleString("tr-TR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  return <div style={{ maxWidth: 960 }}>
+    <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 16 }}>
+      <div style={{ display: "flex", gap: 4, background: T.bgInput, borderRadius: 10, padding: 4 }}>
+        {[["gunluk", "Günlük rapor"], ["hesap", "Hesap sorunları"]].map(([v, l]) => <button key={v} type="button" aria-pressed={sekme === v} onClick={() => setSekme(v)} style={{ padding: "9px 15px", borderRadius: 8, border: "none", background: sekme === v ? T.bgCard : "transparent", color: sekme === v ? T.textPrimary : T.textMuted, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>{l}</button>)}
+      </div>
+      {sekme === "gunluk" && gunler?.length > 0 && <div style={{ width: 230 }}><Select value={gun} onChange={e => setGun(e.target.value)}>{gunler.map(d => <option key={d.gun} value={d.gun}>{gunAdi(d.gun)}</option>)}</Select></div>}
+      <Btn onClick={() => yenidenYap(sekme)}>{sekme === "hesap" ? "Hesapları yeniden tara" : "Bugünün raporunu yenile"}</Btn>
+    </div>
+    {mesaj && <div role="status" style={{ fontSize: 13, color: T.amberText, marginBottom: 12 }}>{mesaj}</div>}
+    {hata && <div style={{ fontSize: 13.5, color: T.redText, marginBottom: 12 }}>Raporlar yüklenemedi: {hata}</div>}
+    {sekme === "gunluk" ? gunler && !gunler.length ? <Yok>Henüz rapor yok. Her sabah 09:00'da kendiliğinden hazırlanır.</Yok> : rapor ? <>
+      <div style={{ fontSize: 12.5, color: T.textMuted, marginBottom: 12 }}>Hazırlanma: {saat(rapor.guncellendi_at)}</div><Gunluk key={rapor.guncellendi_at} v={rapor.veri} /></> : !hata && <Yok>Yükleniyor…</Yok>
+      : hesaplar && !hesaplar.length ? <Yok>Henüz tarama yapılmadı. "Hesapları yeniden tara" düğmesine basın.</Yok> : hesaplar ? <Bolum baslik="Müşteri hesaplarındaki sorunlar">
+        <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 8 }}>Son 90 günün Instagram sayılarından çıkarıldı, en sorunlu hesap üstte. Her pazartesi yenilenir. Reklam verilen paylaşımlar sayıları yükseltmiş olabilir.</div>
+        {hesaplar.map(r => <HesapSorunlari key={r.anahtar} r={r} />)}
+      </Bolum> : !hata && <Yok>Yükleniyor…</Yok>}
+  </div>;
+}

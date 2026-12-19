@@ -1,0 +1,133 @@
+import { useCallback, useEffect, useState } from "react";
+import { supabase } from "./supabaseClient";
+import { T } from "./theme";
+import { Btn, Select, Input, Textarea, FormField, Modal, ModalActions, swalAlert, swalConfirm } from "./App.jsx";
+import { depoyaYukleIlerlemeli } from "./Planlayici.jsx";
+
+// Panel → Afiş Stüdyosu: örnek afiş (dosya ya da bağlantı) + bizim görseller + yazılar → istenen tasarım.
+// Dosyalar "afis" deposunda olduğu gibi saklanır (kırpılmaz, küçültülmez). Tablo: supabase/ekip-kurulum-2.sql
+
+const DURUM = { bekliyor: ["Sırada", "amberText"], hazirlaniyor: ["Hazırlanıyor", "indigoText"], onayda: ["Onayınızı bekliyor", "redText"], revize: ["Düzeltilecek", "amberText"], onaylandi: ["Onaylandı", "greenText"], iptal: ["İptal", "textMuted"] };
+const OLCU = [["1080x1920", "Hikâye / Reels (dikey 9:16)"], ["1080x1350", "Post (4:5)"], ["1080x1440", "Post (3:4)"], ["1080x1080", "Kare"], ["1920x1080", "Ekran (yatay 16:9)"]];
+const turu = (f) => f.type.startsWith("video/") ? "video" : f.type.startsWith("image/") ? "resim" : "dosya";
+
+async function imzala(yollar) {
+  if (!yollar.length) return {};
+  const { data } = await supabase.storage.from("afis").createSignedUrls(yollar, 3600);
+  return Object.fromEntries((data || []).filter(d => d.signedUrl).map(d => [d.path, d.signedUrl]));
+}
+
+function Dosyalar({ liste, urller, sil }) {
+  if (!liste?.length) return null;
+  return <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 8 }}>{liste.map(d => { const u = urller[d.yol]; return <div key={d.yol} style={{ width: 120 }}>
+    <a href={u} target="_blank" rel="noopener noreferrer" title={d.ad} style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 150, background: T.bgInput, border: `1px solid ${T.border}`, borderRadius: 10, overflow: "hidden", color: T.textSecondary, fontSize: 12, textAlign: "center" }}>
+      {u && d.tur === "resim" ? <img src={u} alt={d.ad} loading="lazy" style={{ maxWidth: "100%", maxHeight: "100%" }} /> : u && d.tur === "video" ? <video src={u} muted playsInline preload="metadata" aria-label={d.ad} style={{ maxWidth: "100%", maxHeight: "100%" }} /> : "Dosyayı aç"}
+    </a>
+    <div style={{ fontSize: 11.5, color: T.textMuted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 3 }}>{d.ad}</div>
+    {sil && <button type="button" onClick={() => sil(d)} style={{ background: "none", border: "none", padding: "4px 0", fontSize: 12, color: T.redText, cursor: "pointer" }}>Çıkar</button>}
+  </div>; })}</div>;
+}
+
+function YukleAlani({ etiket, yardim, liste, setListe, klasor, mesgul, setMesgul }) {
+  const [yuzde, setYuzde] = useState("");
+  const [urller, setUrller] = useState({});
+  useEffect(() => { let iptal = false; imzala(liste.map(d => d.yol)).then(u => { if (!iptal) setUrller(u); }); return () => { iptal = true; }; }, [liste]);
+  const yukle = async (files) => {
+    setMesgul(true);
+    for (const [i, f] of files.entries()) {
+      const uzanti = (f.name.match(/\.[a-z0-9]{1,5}$/i) || [""])[0].toLowerCase(), yol = `${klasor}/${crypto.randomUUID()}${uzanti}`;
+      try { await depoyaYukleIlerlemeli("afis", yol, f, o => setYuzde(`${i + 1}/${files.length} yükleniyor, %${Math.round(o * 100)}`)); setListe(l => [...l, { yol, ad: f.name, tur: turu(f) }]); }
+      catch (e) { swalAlert(`${f.name} yüklenemedi: ${e.message}`); }
+    }
+    setYuzde(""); setMesgul(false);
+  };
+  return <FormField label={etiket}>
+    <div style={{ fontSize: 12.5, color: T.textMuted, marginBottom: 7 }}>{yardim}</div>
+    <input type="file" multiple accept="image/*,video/*,.psd,.ai,.aep,.zip,.pdf" aria-label={etiket} disabled={mesgul} onChange={e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) yukle(f); }} style={{ fontSize: 13, color: T.textSecondary, maxWidth: "100%" }} />
+    {yuzde && <div role="status" style={{ fontSize: 12.5, color: T.amberText, marginTop: 6 }}>{yuzde}</div>}
+    <Dosyalar liste={liste} urller={urller} sil={d => setListe(l => l.filter(x => x.yol !== d.yol))} />
+  </FormField>;
+}
+
+function Form({ ilk, clients, currentStaff, kapat, yenile }) {
+  const [f, setF] = useState({ client_id: ilk.client_id || "", baslik: ilk.baslik || "", tur: ilk.tur || "hareketli", olcu: ilk.olcu || "1080x1920", yazilar: ilk.yazilar || "", aciklama: ilk.aciklama || "", linkler: (ilk.ornek_linkler || []).join("\n"), teslim: ilk.teslim || "" });
+  const [ornekler, setOrnekler] = useState(ilk.ornekler || []);
+  const [gorseller, setGorseller] = useState(ilk.gorseller || []);
+  const [klasor] = useState(() => ilk.id || crypto.randomUUID());
+  const [mesgul, setMesgul] = useState(false);
+  const d = (k) => (e) => setF(x => ({ ...x, [k]: e.target.value }));
+  const kaydet = async () => {
+    if (mesgul) return swalAlert("Yükleme ya da kayıt sürüyor, bitmesini bekleyin.");
+    if (!f.baslik.trim()) return swalAlert("Etkinlik ya da afiş adını yazın");
+    const linkler = f.linkler.split(/\s+/).filter(Boolean), bozuk = linkler.find(l => !/^https?:\/\/\S+\.\S+/.test(l));
+    if (bozuk) return swalAlert("Bu bağlantı geçerli görünmüyor: " + bozuk);
+    if (!linkler.length && !ornekler.length) return swalAlert("En az bir örnek afiş yükleyin ya da bağlantısını yapıştırın");
+    setMesgul(true);
+    const satir = { client_id: f.client_id || null, baslik: f.baslik.trim(), tur: f.tur, olcu: f.olcu, yazilar: f.yazilar.trim(), aciklama: f.aciklama.trim(), ornek_linkler: linkler, ornekler, gorseller, teslim: f.teslim || null, updated_at: new Date().toISOString() };
+    const { error } = ilk.id ? await supabase.from("afis_istekleri").update(satir).eq("id", ilk.id) : await supabase.from("afis_istekleri").insert({ id: klasor, ...satir, olusturan_ad: currentStaff?.name || "" });
+    setMesgul(false);
+    if (error) return swalAlert("Kaydedilemedi: " + error.message);
+    await yenile(); kapat();
+  };
+  return <Modal title={ilk.id ? "Afiş isteğini düzenle" : "Yeni afiş isteği"} onClose={() => mesgul ? swalAlert("Yükleme sürüyor, bitmesini bekleyin.") : kapat()} width={640}>
+    <FormField label="Müşteri"><Select value={f.client_id} onChange={d("client_id")}><option value="">Müşteri seçilmedi</option>{clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></FormField>
+    <FormField label="Etkinlik ya da afiş adı"><Input value={f.baslik} onChange={d("baslik")} placeholder="Örn. Cumartesi DJ gecesi" /></FormField>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: "0 12px" }}>
+      <FormField label="Tür"><Select value={f.tur} onChange={d("tur")}><option value="hareketli">Hareketli afiş (video)</option><option value="sabit">Sabit afiş (görsel)</option></Select></FormField>
+      <FormField label="Ölçü"><Select value={f.olcu} onChange={d("olcu")}>{OLCU.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></FormField>
+      <FormField label="Teslim günü"><Input type="date" value={f.teslim} onChange={d("teslim")} /></FormField>
+    </div>
+    <FormField label="Örnek afişin bağlantısı"><Textarea value={f.linkler} onChange={d("linkler")} minHeight={60} placeholder="Instagram, Pinterest, YouTube… Her satıra bir bağlantı" /></FormField>
+    <YukleAlani etiket="Örnek afiş dosyaları" yardim="Beğendiğiniz afişi ya da videoyu yükleyin. Instagram bağlantısı her zaman açılamaz, dosya daha güvenlidir." liste={ornekler} setListe={setOrnekler} klasor={`${klasor}/ornek`} {...{ mesgul, setMesgul }} />
+    <YukleAlani etiket="Bizim görseller" yardim="Afişte kullanılacak fotoğraf, video ve logolar." liste={gorseller} setListe={setGorseller} klasor={`${klasor}/gorsel`} {...{ mesgul, setMesgul }} />
+    <FormField label="Afişte yazacaklar"><Textarea value={f.yazilar} onChange={d("yazilar")} placeholder={"DJ adı\nTarih ve saat\nMekân, rezervasyon telefonu"} /></FormField>
+    <FormField label="Nasıl olsun?"><Textarea value={f.aciklama} onChange={d("aciklama")} placeholder="Örnekteki neyi beğendiniz: renk, yazı, hareket, geçiş…" /></FormField>
+    <ModalActions onClose={() => mesgul ? swalAlert("Yükleme sürüyor, bitmesini bekleyin.") : kapat()} onSave={kaydet} saveLabel={mesgul ? "Bekleyin…" : "Kaydet"} />
+  </Modal>;
+}
+
+function Istek({ a, clients, duzenle, yenile }) {
+  const [urller, setUrller] = useState({});
+  const [revize, setRevize] = useState(null);
+  const yollar = [...(a.sonuclar || []), ...(a.ornekler || []), ...(a.gorseller || [])].map(d => d.yol).join("|");
+  useEffect(() => { let iptal = false; imzala(yollar ? yollar.split("|") : []).then(u => { if (!iptal) setUrller(u); }); return () => { iptal = true; }; }, [yollar]);
+  const yaz = async (satir) => { const { data, error } = await supabase.from("afis_istekleri").update({ ...satir, updated_at: new Date().toISOString() }).eq("id", a.id).select("id"); if (error || !data?.length) swalAlert("Kaydedilemedi" + (error ? ": " + error.message : "")); else setRevize(null); yenile(); };
+  const [durum, renk] = DURUM[a.durum], musteri = clients.find(c => c.id === a.client_id);
+  const alt = { fontSize: 12.5, fontWeight: 700, color: T.textPrimary, marginTop: 14 };
+  return <div style={{ background: T.bgCard, border: `1.5px solid ${T.cardBorder}`, borderRadius: 16, padding: "16px 18px", marginBottom: 12 }}>
+    <div style={{ display: "flex", gap: "4px 12px", flexWrap: "wrap", alignItems: "baseline" }}><div style={{ fontSize: 15.5, fontWeight: 800, color: T.textPrimary }}>{a.baslik}</div><span style={{ fontSize: 12.5, fontWeight: 700, color: T[renk] }}>{durum}</span></div>
+    <div style={{ fontSize: 12.5, color: T.textMuted, marginTop: 3 }}>{[musteri?.name, a.tur === "hareketli" ? "Hareketli afiş" : "Sabit afiş", a.olcu.replace("x", " × "), a.teslim && `teslim ${new Date(a.teslim + "T12:00:00").toLocaleDateString("tr-TR", { day: "numeric", month: "long" })}`].filter(Boolean).join(" · ")}</div>
+    {a.sonuclar?.length > 0 && <><div style={alt}>Hazırlanan tasarım</div><Dosyalar liste={a.sonuclar} urller={urller} /></>}
+    {(a.ornekler?.length > 0 || a.ornek_linkler?.length > 0) && <><div style={alt}>Örnek</div>{a.ornek_linkler.map(l => <div key={l} style={{ fontSize: 13, overflowWrap: "anywhere" }}>{/^https?:\/\//.test(l) ? <a href={l} target="_blank" rel="noopener noreferrer" style={{ color: T.amberText }}>{l}</a> : l}</div>)}<Dosyalar liste={a.ornekler} urller={urller} /></>}
+    {a.gorseller?.length > 0 && <><div style={alt}>Bizim görseller</div><Dosyalar liste={a.gorseller} urller={urller} /></>}
+    {[["Yazılar", a.yazilar], ["İstek", a.aciklama], ["Revize notu", a.revize]].map(([b, m]) => m && <div key={b} style={{ fontSize: 13.5, lineHeight: 1.5, color: T.textSecondary, whiteSpace: "pre-wrap", overflowWrap: "anywhere", marginTop: 10 }}><b style={{ color: T.textPrimary }}>{b}:</b> {m}</div>)}
+    {revize !== null && <div style={{ marginTop: 12 }}><Textarea value={revize} onChange={e => setRevize(e.target.value)} minHeight={64} placeholder="Neyi değiştirelim?" /></div>}
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
+      {revize !== null ? <><Btn variant="primary" onClick={() => revize.trim() ? yaz({ durum: "revize", revize: revize.trim() }) : swalAlert("Neyin değişeceğini yazın")}>Revizeyi gönder</Btn><Btn onClick={() => setRevize(null)}>Vazgeç</Btn></> : <>
+        {a.durum === "onayda" && <><Btn variant="primary" onClick={() => yaz({ durum: "onaylandi" })}>Onayla</Btn><Btn onClick={() => setRevize("")}>Revize ver</Btn></>}
+        <Btn onClick={() => duzenle(a)}>Düzenle</Btn>
+        {a.durum !== "iptal" && a.durum !== "onaylandi" && <Btn onClick={async () => { if (await swalConfirm("Bu afiş isteği iptal edilsin mi?")) yaz({ durum: "iptal" }); }}>İptal et</Btn>}
+      </>}
+    </div>
+  </div>;
+}
+
+export default function AfisStudyoPage({ clients, currentStaff }) {
+  const [liste, setListe] = useState(null);
+  const [hata, setHata] = useState("");
+  const [form, setForm] = useState(null);
+  const [biten, setBiten] = useState(false);
+  const yenile = useCallback(async () => { const { data, error } = await supabase.from("afis_istekleri").select("*").order("created_at", { ascending: false }); if (error) setHata(error.message); else { setHata(""); setListe(data); } }, []);
+  useEffect(() => { yenile(); }, [yenile]);
+  const bitti = (a) => a.durum === "onaylandi" || a.durum === "iptal", goster = (liste || []).filter(a => bitti(a) === biten);
+  return <div style={{ maxWidth: 900 }}>
+    <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", marginBottom: 16 }}>
+      <div style={{ flex: 1, minWidth: 240, fontSize: 14, lineHeight: 1.5, color: T.textSecondary }}>Beğendiğiniz afişi ve kendi görsellerinizi ekleyin. Tasarım aynı havada, sizin görsellerinizle hazırlanır.</div>
+      <Btn onClick={() => setBiten(!biten)}>{biten ? "Devam edenler" : "Bitenler"}</Btn>
+      <Btn variant="primary" onClick={() => setForm({})}>Yeni afiş isteği</Btn>
+    </div>
+    {hata && <div style={{ fontSize: 13.5, color: T.redText }}>Yüklenemedi: {hata}</div>}
+    {!liste ? !hata && <div style={{ fontSize: 13.5, color: T.textMuted }}>Yükleniyor…</div> : goster.length ? goster.map(a => <Istek key={a.id} a={a} clients={clients} duzenle={setForm} yenile={yenile} />) : <div style={{ textAlign: "center", padding: "44px 20px", border: `1.5px dashed ${T.borderLight}`, borderRadius: 16, color: T.textMuted, fontSize: 13.5 }}>{biten ? "Biten afiş yok." : "Henüz afiş isteği yok."}</div>}
+    {form && <Form key={form.id || "yeni"} ilk={form} {...{ clients, currentStaff, yenile }} kapat={() => setForm(null)} />}
+  </div>;
+}
