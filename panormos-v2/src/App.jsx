@@ -2042,7 +2042,7 @@ function ClientDetail({client,currentTab,setTab,clients,setClients,setModal,setF
       {safeTab==="overview"&&<ClientOverview client={client} perms={perms}/>}
       {safeTab==="posts"&&<ClientPosts client={client} setClients={setClients}/>}
       {safeTab==="calendar"&&<ClientCalendar client={client}/>}
-      {safeTab==="insta"&&<InstagramIstatistik client={client}/>}
+      {safeTab==="insta"&&<InstagramIstatistik client={client} currentStaff={currentStaff}/>}
       {safeTab==="ai"&&<ClientAI client={client}/>}
       {safeTab==="studyo"&&<GorselStudyosu client={client} currentStaff={currentStaff} setClients={setClients}/>}
       {safeTab==="invoices"&&perms.finance&&<ClientInvoices client={client}/>}

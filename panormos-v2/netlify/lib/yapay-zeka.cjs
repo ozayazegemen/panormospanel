@@ -307,4 +307,4 @@ async function aciklamaOner({ musteriAd, sektor, tur, konu, istem }) {
   return metin;
 }
 
-module.exports = { saglayicilar, metinHazir, uret, durumOku, durumYaz, isImzasi, istemOner, aciklamaOner, imzaliBaglanti, ORANLAR, DEPO, MUSTERI_DEPO };
+module.exports = { saglayicilar, metinHazir, uret, durumOku, durumYaz, isImzasi, istemOner, aciklamaOner, imzaliBaglanti, geminiDene, ORANLAR, DEPO, MUSTERI_DEPO };

@@ -5,7 +5,10 @@
 //   GET  ?islem=musteri-hesaplar&client=<id> → müşterinin bağlı hesapları (birincil + ek)
 //   GET  ?islem=gorsel&url=<instagram görseli> → görseli base64 döndürür (PDF rapor için)
 //   POST { islem: "simdi", id }  → bir paylaşımı beklemeden ilerletir (Şimdi paylaş / Tekrar dene)
+//   POST { islem: "icerik-analiz", client, ig? } → yapay zekâ içerik analizini arka planda başlatır, { is } döner
+const crypto = require("crypto");
 const { yetkili } = require("../lib/auth.cjs");
+const { durumYaz, isImzasi } = require("../lib/yapay-zeka.cjs");
 const { calistir, hesaplar, istatistikOnbellekli, aylikOzet, musteriHesaplari, musterileriOku } = require("../lib/planlayici.cjs");
 const { veritabani } = require("../lib/qr-abonelik.cjs");
 
@@ -54,6 +57,15 @@ exports.handler = async (event) => {
     }
     const g = JSON.parse(event.body || "{}");
     if (g.islem === "simdi" && /^[0-9a-f-]{36}$/i.test(String(g.id || ""))) return YANIT(200, { sonuc: await calistir({ id: g.id }) });
+    if (g.islem === "icerik-analiz") {
+      if (!/^[0-9a-f-]{36}$/i.test(String(g.client || ""))) return YANIT(400, { error: "Eksik bilgi" });
+      const is = crypto.randomUUID();
+      await durumYaz(is, { durum: "bekliyor", asama: "Sıraya alındı" });
+      const kok = (process.env.URL || "https://panormosmedya.com").replace(/\/+$/, "");
+      const r = await fetch(`${kok}/.netlify/functions/icerik-analiz-background`, { method: "POST", headers: { "Content-Type": "application/json", "x-is-imza": isImzasi(is) }, body: JSON.stringify({ is, clientId: g.client, igId: g.ig ? String(g.ig) : null }) });
+      if (!r.ok) return YANIT(500, { error: `Analiz başlatılamadı (${r.status}).` });
+      return YANIT(200, { is });
+    }
     return YANIT(400, { error: "Bilinmeyen işlem" });
   } catch (e) {
     return YANIT(500, { error: e.message });

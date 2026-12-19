@@ -3,6 +3,7 @@ import { supabase } from "./supabaseClient";
 import { T } from "./theme";
 import { Btn, Select, Input, Textarea, Modal, FormField, StatCard, swalAlert, swalConfirm, panelFetch, downloadPdfFromHTML, openPrintWindow, loadQuoteSettings,
   raporHTML, raporKapak, raporKPI, raporBolum, raporIkili, raporKutu, raporTablo, raporVurgular, grafikCubuk, grafikCizgi, grafikHalka, grafikYatayCubuk, rSayi, rKisa, rDegisim, RAPOR_PALET } from "./App.jsx";
+import IcerikAnaliz from "./IcerikAnaliz.jsx";
 import { MusteriReklamlari, reklamAmacAdi, reklamParaYaz } from "./Reklamlar.jsx";
 
 // Panel → Planlayıcı: müşterilerin Reels, Post, Kaydırmalı ve Hikaye paylaşımları.
@@ -909,7 +910,7 @@ const kacay = (n) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth
 const ayYaz = (a) => { const [y, m] = a.split("-").map(Number); return `${AYLAR[m - 1]} ${y}`; };
 const kacis = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-export function InstagramIstatistik({ client }) {
+export function InstagramIstatistik({ client, currentStaff }) {
   const [ay, setAy] = useState(kacay(0));
   const [veri, setVeri] = useState(null);
   const [hata, setHata] = useState("");
@@ -1071,6 +1072,7 @@ export function InstagramIstatistik({ client }) {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10, marginBottom: 16 }}>
         {ozet_.map(([l, v]) => { const d = okYazi(degisim(DEGISIM_ANAHTARI[l])); return <StatCard key={l} label={l} value={sayiYaz(v)} sub={d ? <span style={{ color: d.renk, fontWeight: 700 }}>{d.metin}</span> : (buAyOz && !oncekiOz?.veriVar && ozetEksik > 0 ? "önceki ay hesaplanıyor…" : undefined)} />; })}
       </div>
+      <IcerikAnaliz client={client} hesap={hesap} currentStaff={currentStaff} />
       {ozet && ozet.some(o => o.veriVar) && <AylikGrafik aylar={ozet} secili={ay} eksik={ozetEksik} />}
       {tk.kayitVar ? <TakipciGrafik gunler={tk.gunler} /> : <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 14 }}>Takipçi hareketi (yeni / bırakan) her gece kaydedilir; ilk kayıttan sonra burada günlük grafik görünür.</div>}
       <MusteriReklamlari client={client} ay={ay} onVeri={setReklamlar} />
