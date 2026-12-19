@@ -96,6 +96,35 @@ async function videoBilgisi(kaynak) {
     });
   } finally { if (typeof kaynak !== "string") setTimeout(() => URL.revokeObjectURL(adres), 0); }
 }
+// Yapay zekâya gösterilecek küçük kopyalar (base64 JPEG). Paylaşılan dosyaya dokunulmaz.
+const AI_KENAR = 768;
+function kucukKopya(kaynak, en, boy) {
+  const o = Math.min(1, AI_KENAR / Math.max(en, boy)), c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(en * o)); c.height = Math.max(1, Math.round(boy * o));
+  const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(kaynak, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.75).split(",")[1];
+}
+async function videoKareleri(kaynak, adet) {
+  const adres = typeof kaynak === "string" ? kaynak : URL.createObjectURL(kaynak), v = document.createElement("video");
+  const bekle = (olay, baslat) => new Promise((tamam, hata) => {
+    const bitir = (f, x) => { clearTimeout(z); v.removeEventListener(olay, ok); v.removeEventListener("error", yok); f(x); };
+    const ok = () => bitir(tamam), yok = () => bitir(hata, new Error("Video bu tarayıcıda açılamadı. MP4 (H.264) olarak dışa aktarıp deneyin."));
+    const z = setTimeout(() => bitir(hata, new Error("Videodan görüntü alınamadı, yeniden deneyin.")), 20000);
+    v.addEventListener(olay, ok); v.addEventListener("error", yok); baslat();
+  });
+  try {
+    v.muted = true; v.playsInline = true; v.preload = "auto"; v.crossOrigin = "anonymous";
+    await bekle("loadeddata", () => { v.src = adres; });
+    const sure = Number.isFinite(v.duration) ? v.duration : 0, kareler = [];
+    if (!v.videoWidth) throw new Error("Videonun görüntüsü okunamadı. MP4 (H.264) olarak dışa aktarıp deneyin.");
+    for (let i = 0; i < adet; i++) {
+      const t = sure * (i + 0.5) / adet;
+      await bekle("seeked", () => { v.currentTime = t; });
+      kareler.push({ veri: kucukKopya(v, v.videoWidth, v.videoHeight), saniye: Math.round(t) });
+    }
+    return kareler;
+  } finally { v.removeAttribute("src"); v.load(); if (typeof kaynak !== "string") URL.revokeObjectURL(adres); }
+}
 // Dosyanın başında geniş renk profili adı geçiyor mu (JPEG/PNG içindeki ICC profili)
 async function genisRenkMi(dosya) {
   try { const t = new TextDecoder("latin1").decode(await dosya.slice(0, 262144).arrayBuffer()); return /Display P3|Adobe RGB|ProPhoto|DCI-P3|Rec\.? ?2020/i.test(t); } catch (e) { return false; }
@@ -377,6 +406,36 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
     if (!oranUygunMu(o0)) uyarilar.push(`${no} ${o.en}×${o.boy}. Instagram, panelden paylaşımda ${o0 < 0.75 ? "3:4'ten uzun" : "1.91:1'den geniş"} görseli kabul etmiyor; bu haliyle planlanamaz. Tasarımı ${o0 < 0.75 ? "1080×1440" : "1080×566"} olarak dışa aktarın ya da Instagram uygulamasından elle paylaşın.`);
     else if (i > 0 && kaydirmaOrani && !oranAyniMi(o0, kaydirmaOrani)) uyarilar.push(`${no} ${o.en}×${o.boy}, ilk dosyayla aynı oranda değil; Instagram bunu ilk dosyaya göre kendisi kırpar. Kırpılmaması için hepsini aynı ölçüde hazırlayın.`);
   });
+  // Alt metinler dosyaya bağlıdır (dosya → metin); sıra değişse ya da dosya çıkarılsa karışmaz
+  const dosyaAnahtari = (d) => d.yol || (d.dosya && d.dosya.name + d.dosya.size);
+  const altOf = (d) => form.altlar?.[dosyaAnahtari(d)] ?? d.alt ?? "";
+  const [metinBekle, setMetinBekle] = useState("");
+  const [oncekiMetin, setOncekiMetin] = useState(null); // "Geri al" için
+  const metinOlustur = async () => {
+    if (metinBekle) return;
+    if (!client) return swalAlert("Önce müşteriyi seçin; metin o işletmeye göre yazılır.");
+    if (!tumDosyalar.length) return swalAlert("Önce videoyu ya da görseli seçin.");
+    const liste = tumDosyalar.map(d => ({ d, anahtar: dosyaAnahtari(d) }));
+    setMetinBekle("Dosyaya bakılıyor…");
+    try {
+      const kareler = [];
+      for (const [i, { d }] of liste.slice(0, 10).entries()) {
+        const kaynak = d.dosya || onizleme[d.yol];
+        if (!kaynak) throw new Error("Dosyanın önizlemesi henüz açılmadı, birkaç saniye sonra deneyin.");
+        const no = liste.length > 1 ? `${i + 1}. dosya` : "";
+        if (d.tur === "video") (await videoKareleri(kaynak, liste.length > 1 ? 1 : 8)).forEach(k => kareler.push({ veri: k.veri, etiket: `${no || "Video"}, ${k.saniye}. saniye` }));
+        else { const g = await gorselAc(kaynak); kareler.push({ veri: kucukKopya(g, g.naturalWidth, g.naturalHeight), etiket: no || "Görsel" }); }
+      }
+      setMetinBekle("Yazılıyor…");
+      const oncekiler = [...new Set(planlar.filter(p => p.client_id === client.id && p.id !== form.id && (p.aciklama || "").trim()).sort((a, b) => b.zaman.localeCompare(a.zaman)).map(p => p.aciklama.trim()))].slice(0, 5);
+      const r = await panelFetch("/.netlify/functions/yapay-zeka", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ islem: "paylasim-metni", kareler, adet: Math.min(10, liste.length), musteriAd: client.name, sektor: client.category || "", konum: [client.district, client.city].filter(Boolean).join(" / "), bilgi: client.description || "", tur: turAdi(form.icerik_turu), gun: tarih.toLocaleDateString("tr-TR", { day: "numeric", month: "long", weekday: "long" }), not: form.aciklama || "", oncekiler }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.aciklama) throw new Error(j.error || `Sunucu yanıt vermedi (${r.status}).`);
+      setOncekiMetin({ aciklama: form.aciklama || "", altlar: form.altlar });
+      setForm(f => f && ({ ...f, aciklama: j.aciklama, altlar: { ...f.altlar, ...Object.fromEntries(liste.map(({ anahtar }, i) => [anahtar, j.altMetinler?.[i] || ""])) } }));
+    } catch (e) { swalAlert("Metin oluşturulamadı: " + e.message); }
+    setMetinBekle("");
+  };
   useEffect(() => {
     setVideoSure(0);
     if (!ilkVideo) { setVideoAdres(""); return; }
@@ -457,11 +516,12 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
           await depoyaYukleIlerlemeli("planlayici", yol, f, (oran, yuklenenB) => setYukleme(y => y && ({ ...y, yuzde: Math.round(oran * 100), yuklenen: yuklenenB, genelYuzde: Math.round((bitenBoyut + yuklenenB) / Math.max(1, toplamBoyut) * 100) })));
         } catch (e) { throw new Error(`${f.name} yüklenemedi: ${e.message}`); }
         bitenBoyut += f.size;
-        yuklenen.push({ yol, tur: f.type.startsWith("video") ? "video" : "resim", ad: f.name });
+        const alt = altOf({ dosya: form.yeniDosyalar[i] }).trim();
+        yuklenen.push({ yol, tur: f.type.startsWith("video") ? "video" : "resim", ad: f.name, ...(alt ? { alt } : {}) });
       }
       setYukleme(null);
       // Kapak: yalnız videoda (Reels / videolu post). Fotoğraf JPEG'e çevrilip depoya konur; kare seçildiyse saniyesi yazılır.
-      const hepsi = [...(form.dosyalar || []), ...yuklenen].map(({ kapak, kapak_ms, ...d }) => d);
+      const hepsi = [...(form.dosyalar || []).map(({ alt, ...d }) => { const a = altOf({ ...d, alt }).trim(); return a ? { ...d, alt: a } : d; }), ...yuklenen].map(({ kapak, kapak_ms, ...d }) => d);
       if (kapakOlur && hepsi[0]) {
         if (form.kapakTur === "foto" && form.kapakDosya) {
           const jpeg = await gorselHazirla(form.kapakDosya) /* kapağa da dokunulmaz */;
@@ -550,7 +610,23 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
         </div>
       </div>}
     </FormField>}
-    {form.icerik_turu !== "story" && <FormField label="Açıklama ve etiketler"><Textarea value={form.aciklama} onChange={e => setForm(f => ({ ...f, aciklama: e.target.value }))} placeholder="Paylaşım metni, #etiketler" minHeight={100} /></FormField>}
+    {form.icerik_turu !== "story" && <>
+      <FormField label="Açıklama ve etiketler">
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
+          <Btn variant="primary" onClick={metinOlustur} disabled={!!metinBekle || !tumDosyalar.length || kaydediyor}>{metinBekle || "✨ Açıklama ve alt metin oluştur"}</Btn>
+          {oncekiMetin && !metinBekle && <Btn onClick={() => { setForm(f => ({ ...f, ...oncekiMetin })); setOncekiMetin(null); }}>Geri al</Btn>}
+        </div>
+        <div role="status" style={{ fontSize: 11.5, color: T.textMuted, marginBottom: 8 }}>{!tumDosyalar.length ? "Önce videoyu ya da görseli seçin." : metinBekle ? "15-25 saniye sürebilir." : "Dosyanın görüntüsüne bakıp yazar, videodaki sesi duymaz. Kutuya not yazarsanız onu da dikkate alır. Planlamadan önce okuyun."}</div>
+        <Textarea value={form.aciklama} onChange={e => setForm(f => ({ ...f, aciklama: e.target.value }))} placeholder="Paylaşım metni, #etiketler" minHeight={130} />
+      </FormField>
+      {tumDosyalar.length > 0 && <FormField label="Alt metin (görme engelliler için)">
+        {tumDosyalar.map((d, i) => <div key={dosyaAnahtari(d) || i} style={{ marginBottom: 6 }}>
+          {tumDosyalar.length > 1 && <div style={{ fontSize: 11.5, color: T.textMuted, marginBottom: 3 }}>{i + 1}. dosya</div>}
+          <Textarea value={altOf(d)} onChange={e => { const v = e.target.value; setForm(f => ({ ...f, altlar: { ...f.altlar, [dosyaAnahtari(d)]: v } })); }} placeholder="Görüntüde ne olduğunu anlatan kısa cümle" minHeight={52} />
+        </div>)}
+        {tumDosyalar.some(d => d.tur === "video") && <div style={{ fontSize: 11.5, color: T.textMuted }}>Instagram videolarda alt metni panelden almıyor; burada kayıtlı kalır. Görsellerde paylaşımla birlikte gönderilir.</div>}
+      </FormField>}
+    </>}
     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
       <FormField label="Tarih"><Input type="date" value={form.gun} onChange={e => setForm(f => ({ ...f, gun: e.target.value }))} /></FormField>
       <FormField label="Saat"><Input type="time" value={form.saat} onChange={e => setForm(f => ({ ...f, saat: e.target.value }))} /></FormField>
@@ -569,7 +645,7 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
     </div>}
     <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 16 }}>
       <Btn onClick={() => setForm(null)} disabled={kaydediyor}>Vazgeç</Btn>
-      <Btn variant="primary" onClick={kaydet} disabled={kaydediyor}>{kaydediyor ? (yukleme ? `Yükleniyor… %${yukleme.yuzde}` : "Kaydediliyor…") : (form.id ? "Kaydet" : "Planla")}</Btn>
+      <Btn variant="primary" onClick={kaydet} disabled={kaydediyor || !!metinBekle}>{kaydediyor ? (yukleme ? `Yükleniyor… %${yukleme.yuzde}` : "Kaydediliyor…") : (form.id ? "Kaydet" : "Planla")}</Btn>
     </div>
   </Modal>;
 }

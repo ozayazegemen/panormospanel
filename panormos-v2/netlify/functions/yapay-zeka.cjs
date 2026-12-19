@@ -4,7 +4,9 @@
 //   POST { islem:"baslat", saglayici, istem, oran, sure, referansYolu, musteriAd } → işi arka plana verir, { is } döner
 //   POST { islem:"istem", musteriAd, sektor, tur, konu }     → görsel istemi önerisi (Gemini)
 //   POST { islem:"aciklama", musteriAd, sektor, tur, konu, istem } → Instagram açıklaması önerisi (Gemini)
+//   POST { islem:"paylasim-metni", kareler, adet, musteriAd, sektor, tur, not, oncekiler } → videonun/görselin içeriğinden açıklama + alt metin
 const crypto = require("crypto");
+const { paylasimMetni } = require("../lib/aciklama.cjs");
 const { yetkili } = require("../lib/auth.cjs");
 const { saglayicilar, metinHazir, durumOku, durumYaz, isImzasi, istemOner, aciklamaOner, imzaliBaglanti, ORANLAR, MUSTERI_DEPO } = require("../lib/yapay-zeka.cjs");
 
@@ -36,6 +38,8 @@ exports.handler = async (event) => {
 
     if (g.islem === "istem") return YANIT(200, { metin: await istemOner(g) });
     if (g.islem === "aciklama") return YANIT(200, { metin: await aciklamaOner(g) });
+
+    if (g.islem === "paylasim-metni") return YANIT(200, await paylasimMetni(g));
 
     if (g.islem === "baslat") {
       const s = saglayicilar().find(x => x.id === g.saglayici);

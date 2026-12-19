@@ -90,6 +90,12 @@ async function kapsayici(igId, dosya, { tur, aciklama, kaydirmaParcasi = false }
   } else {
     g.image_url = url; g.caption = aciklama || "";
   }
+  // Alt metin: Instagram yalnızca görsellerde kabul eder (tek görsel ve kaydırmalıdaki görsel). Kabul etmezse paylaşım durmaz, alt metinsiz gider.
+  const alt = !video && tur !== "story" ? String(dosya.alt || "").trim().slice(0, 1000) : "";
+  if (alt) {
+    try { return (await graph(`/${igId}/media`, { method: "POST", govde: { ...g, alt_text: alt } })).id; }
+    catch (e) { if (!/alt_text|param/i.test(e.message)) throw e; }
+  }
   const j = await graph(`/${igId}/media`, { method: "POST", govde: g });
   return j.id;
 }
