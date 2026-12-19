@@ -43,7 +43,7 @@ function YukleAlani({ etiket, yardim, liste, setListe, klasor, mesgul, setMesgul
   };
   return <FormField label={etiket}>
     <div style={{ fontSize: 12.5, color: T.textMuted, marginBottom: 7 }}>{yardim}</div>
-    <input type="file" multiple accept="image/*,video/*,.psd,.ai,.aep,.zip,.pdf" aria-label={etiket} disabled={mesgul} onChange={e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) yukle(f); }} style={{ fontSize: 13, color: T.textSecondary, maxWidth: "100%" }} />
+    <input type="file" multiple accept="image/*,video/*,audio/*,.psd,.ai,.aep,.zip,.pdf" aria-label={etiket} disabled={mesgul} onChange={e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) yukle(f); }} style={{ fontSize: 13, color: T.textSecondary, maxWidth: "100%" }} />
     {yuzde && <div role="status" style={{ fontSize: 12.5, color: T.amberText, marginTop: 6 }}>{yuzde}</div>}
     <Dosyalar liste={liste} urller={urller} sil={d => setListe(l => l.filter(x => x.yol !== d.yol))} />
   </FormField>;
@@ -58,10 +58,10 @@ function Form({ ilk, clients, currentStaff, kapat, yenile }) {
   const d = (k) => (e) => setF(x => ({ ...x, [k]: e.target.value }));
   const kaydet = async () => {
     if (mesgul) return swalAlert("Yükleme ya da kayıt sürüyor, bitmesini bekleyin.");
-    if (!f.baslik.trim()) return swalAlert("Etkinlik ya da afiş adını yazın");
+    if (!f.baslik.trim()) return swalAlert("İşin adını yazın");
     const linkler = f.linkler.split(/\s+/).filter(Boolean), bozuk = linkler.find(l => !/^https?:\/\/\S+\.\S+/.test(l));
     if (bozuk) return swalAlert("Bu bağlantı geçerli görünmüyor: " + bozuk);
-    if (!linkler.length && !ornekler.length) return swalAlert("En az bir örnek afiş yükleyin ya da bağlantısını yapıştırın");
+    if (!linkler.length && !ornekler.length) return swalAlert("En az bir referans yükleyin ya da bağlantısını yapıştırın");
     setMesgul(true);
     const satir = { client_id: f.client_id || null, baslik: f.baslik.trim(), tur: f.tur, olcu: f.olcu, yazilar: f.yazilar.trim(), aciklama: f.aciklama.trim(), ornek_linkler: linkler, ornekler, gorseller, teslim: f.teslim || null, updated_at: new Date().toISOString() };
     const { error } = ilk.id ? await supabase.from("afis_istekleri").update(satir).eq("id", ilk.id) : await supabase.from("afis_istekleri").insert({ id: klasor, ...satir, olusturan_ad: currentStaff?.name || "" });
@@ -69,19 +69,19 @@ function Form({ ilk, clients, currentStaff, kapat, yenile }) {
     if (error) return swalAlert("Kaydedilemedi: " + error.message);
     await yenile(); kapat();
   };
-  return <Modal title={ilk.id ? "Afiş isteğini düzenle" : "Yeni afiş isteği"} onClose={() => mesgul ? swalAlert("Yükleme sürüyor, bitmesini bekleyin.") : kapat()} width={640}>
+  return <Modal title={ilk.id ? "Tasarım isteğini düzenle" : "Yeni tasarım isteği"} onClose={() => mesgul ? swalAlert("Yükleme sürüyor, bitmesini bekleyin.") : kapat()} width={640}>
     <FormField label="Müşteri"><Select value={f.client_id} onChange={d("client_id")}><option value="">Müşteri seçilmedi</option>{clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></FormField>
-    <FormField label="Etkinlik ya da afiş adı"><Input value={f.baslik} onChange={d("baslik")} placeholder="Örn. Cumartesi DJ gecesi" /></FormField>
+    <FormField label="İşin adı"><Input value={f.baslik} onChange={d("baslik")} placeholder="Örn. Cumartesi DJ gecesi, 21 Aralık paylaşımı" /></FormField>
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: "0 12px" }}>
-      <FormField label="Tür"><Select value={f.tur} onChange={d("tur")}><option value="hareketli">Hareketli afiş (video)</option><option value="sabit">Sabit afiş (görsel)</option></Select></FormField>
+      <FormField label="Tür"><Select value={f.tur} onChange={d("tur")}><option value="hareketli">Hareketli (video)</option><option value="sabit">Sabit (görsel)</option></Select></FormField>
       <FormField label="Ölçü"><Select value={f.olcu} onChange={d("olcu")}>{OLCU.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></FormField>
       <FormField label="Teslim günü"><Input type="date" value={f.teslim} onChange={d("teslim")} /></FormField>
     </div>
-    <FormField label="Örnek afişin bağlantısı"><Textarea value={f.linkler} onChange={d("linkler")} minHeight={60} placeholder="Instagram, Pinterest, YouTube… Her satıra bir bağlantı" /></FormField>
-    <YukleAlani etiket="Örnek afiş dosyaları" yardim="Beğendiğiniz afişi ya da videoyu yükleyin. Instagram bağlantısı her zaman açılamaz, dosya daha güvenlidir." liste={ornekler} setListe={setOrnekler} klasor={`${klasor}/ornek`} {...{ mesgul, setMesgul }} />
-    <YukleAlani etiket="Bizim görseller" yardim="Afişte kullanılacak fotoğraf, video ve logolar." liste={gorseller} setListe={setGorseller} klasor={`${klasor}/gorsel`} {...{ mesgul, setMesgul }} />
-    <FormField label="Afişte yazacaklar"><Textarea value={f.yazilar} onChange={d("yazilar")} placeholder={"DJ adı\nTarih ve saat\nMekân, rezervasyon telefonu"} /></FormField>
-    <FormField label="Nasıl olsun?"><Textarea value={f.aciklama} onChange={d("aciklama")} placeholder="Örnekteki neyi beğendiniz: renk, yazı, hareket, geçiş…" /></FormField>
+    <FormField label="Referans bağlantısı"><Textarea value={f.linkler} onChange={d("linkler")} minHeight={60} placeholder="Instagram, Pinterest, YouTube… Her satıra bir bağlantı" /></FormField>
+    <YukleAlani etiket="Referans dosyaları" yardim="Beğendiğiniz tasarımı, videoyu ya da ekran kaydını yükleyin. Instagram bağlantısı her zaman açılamaz, dosya daha güvenlidir." liste={ornekler} setListe={setOrnekler} klasor={`${klasor}/ornek`} {...{ mesgul, setMesgul }} />
+    <YukleAlani etiket="Bizim dosyalar" yardim="Kullanılacak fotoğraf, video, logo ve müzik." liste={gorseller} setListe={setGorseller} klasor={`${klasor}/gorsel`} {...{ mesgul, setMesgul }} />
+    <FormField label="Üstünde yazacaklar"><Textarea value={f.yazilar} onChange={d("yazilar")} placeholder={"DJ adı\nTarih ve saat\nMekân, rezervasyon telefonu"} /></FormField>
+    <FormField label="Nasıl olsun?"><Textarea value={f.aciklama} onChange={d("aciklama")} placeholder="Referanstaki neyi beğendiniz: renk, yazı, kurgu, geçiş, müzik…" /></FormField>
     <ModalActions onClose={() => mesgul ? swalAlert("Yükleme sürüyor, bitmesini bekleyin.") : kapat()} onSave={kaydet} saveLabel={mesgul ? "Bekleyin…" : "Kaydet"} />
   </Modal>;
 }
@@ -96,17 +96,17 @@ function Istek({ a, clients, duzenle, yenile }) {
   const alt = { fontSize: 12.5, fontWeight: 700, color: T.textPrimary, marginTop: 14 };
   return <div style={{ background: T.bgCard, border: `1.5px solid ${T.cardBorder}`, borderRadius: 16, padding: "16px 18px", marginBottom: 12 }}>
     <div style={{ display: "flex", gap: "4px 12px", flexWrap: "wrap", alignItems: "baseline" }}><div style={{ fontSize: 15.5, fontWeight: 800, color: T.textPrimary }}>{a.baslik}</div><span style={{ fontSize: 12.5, fontWeight: 700, color: T[renk] }}>{durum}</span></div>
-    <div style={{ fontSize: 12.5, color: T.textMuted, marginTop: 3 }}>{[musteri?.name, a.tur === "hareketli" ? "Hareketli afiş" : "Sabit afiş", a.olcu.replace("x", " × "), a.teslim && `teslim ${new Date(a.teslim + "T12:00:00").toLocaleDateString("tr-TR", { day: "numeric", month: "long" })}`].filter(Boolean).join(" · ")}</div>
+    <div style={{ fontSize: 12.5, color: T.textMuted, marginTop: 3 }}>{[musteri?.name, a.tur === "hareketli" ? "Hareketli" : "Sabit", a.olcu.replace("x", " × "), a.teslim && `teslim ${new Date(a.teslim + "T12:00:00").toLocaleDateString("tr-TR", { day: "numeric", month: "long" })}`].filter(Boolean).join(" · ")}</div>
     {a.sonuclar?.length > 0 && <><div style={alt}>Hazırlanan tasarım</div><Dosyalar liste={a.sonuclar} urller={urller} /></>}
-    {(a.ornekler?.length > 0 || a.ornek_linkler?.length > 0) && <><div style={alt}>Örnek</div>{a.ornek_linkler.map(l => <div key={l} style={{ fontSize: 13, overflowWrap: "anywhere" }}>{/^https?:\/\//.test(l) ? <a href={l} target="_blank" rel="noopener noreferrer" style={{ color: T.amberText }}>{l}</a> : l}</div>)}<Dosyalar liste={a.ornekler} urller={urller} /></>}
-    {a.gorseller?.length > 0 && <><div style={alt}>Bizim görseller</div><Dosyalar liste={a.gorseller} urller={urller} /></>}
+    {(a.ornekler?.length > 0 || a.ornek_linkler?.length > 0) && <><div style={alt}>Referans</div>{a.ornek_linkler.map(l => <div key={l} style={{ fontSize: 13, overflowWrap: "anywhere" }}>{/^https?:\/\//.test(l) ? <a href={l} target="_blank" rel="noopener noreferrer" style={{ color: T.amberText }}>{l}</a> : l}</div>)}<Dosyalar liste={a.ornekler} urller={urller} /></>}
+    {a.gorseller?.length > 0 && <><div style={alt}>Bizim dosyalar</div><Dosyalar liste={a.gorseller} urller={urller} /></>}
     {[["Yazılar", a.yazilar], ["İstek", a.aciklama], ["Revize notu", a.revize]].map(([b, m]) => m && <div key={b} style={{ fontSize: 13.5, lineHeight: 1.5, color: T.textSecondary, whiteSpace: "pre-wrap", overflowWrap: "anywhere", marginTop: 10 }}><b style={{ color: T.textPrimary }}>{b}:</b> {m}</div>)}
     {revize !== null && <div style={{ marginTop: 12 }}><Textarea value={revize} onChange={e => setRevize(e.target.value)} minHeight={64} placeholder="Neyi değiştirelim?" /></div>}
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
       {revize !== null ? <><Btn variant="primary" onClick={() => revize.trim() ? yaz({ durum: "revize", revize: revize.trim() }) : swalAlert("Neyin değişeceğini yazın")}>Revizeyi gönder</Btn><Btn onClick={() => setRevize(null)}>Vazgeç</Btn></> : <>
         {a.durum === "onayda" && <><Btn variant="primary" onClick={() => yaz({ durum: "onaylandi" })}>Onayla</Btn><Btn onClick={() => setRevize("")}>Revize ver</Btn></>}
         <Btn onClick={() => duzenle(a)}>Düzenle</Btn>
-        {a.durum !== "iptal" && a.durum !== "onaylandi" && <Btn onClick={async () => { if (await swalConfirm("Bu afiş isteği iptal edilsin mi?")) yaz({ durum: "iptal" }); }}>İptal et</Btn>}
+        {a.durum !== "iptal" && a.durum !== "onaylandi" && <Btn onClick={async () => { if (await swalConfirm("Bu tasarım isteği iptal edilsin mi?")) yaz({ durum: "iptal" }); }}>İptal et</Btn>}
       </>}
     </div>
   </div>;
@@ -122,12 +122,12 @@ export default function AfisStudyoPage({ clients, currentStaff }) {
   const bitti = (a) => a.durum === "onaylandi" || a.durum === "iptal", goster = (liste || []).filter(a => bitti(a) === biten);
   return <div style={{ maxWidth: 900 }}>
     <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", marginBottom: 16 }}>
-      <div style={{ flex: 1, minWidth: 240, fontSize: 14, lineHeight: 1.5, color: T.textSecondary }}>Beğendiğiniz afişi ve kendi görsellerinizi ekleyin. Tasarım aynı havada, sizin görsellerinizle hazırlanır.</div>
+      <div style={{ flex: 1, minWidth: 240, fontSize: 14, lineHeight: 1.5, color: T.textSecondary }}>Beğendiğiniz tasarımı ya da videoyu ve kendi dosyalarınızı ekleyin. İş aynı havada, sizin görsellerinizle hazırlanır.</div>
       <Btn onClick={() => setBiten(!biten)}>{biten ? "Devam edenler" : "Bitenler"}</Btn>
-      <Btn variant="primary" onClick={() => setForm({})}>Yeni afiş isteği</Btn>
+      <Btn variant="primary" onClick={() => setForm({})}>Yeni tasarım isteği</Btn>
     </div>
     {hata && <div style={{ fontSize: 13.5, color: T.redText }}>Yüklenemedi: {hata}</div>}
-    {!liste ? !hata && <div style={{ fontSize: 13.5, color: T.textMuted }}>Yükleniyor…</div> : goster.length ? goster.map(a => <Istek key={a.id} a={a} clients={clients} duzenle={setForm} yenile={yenile} />) : <div style={{ textAlign: "center", padding: "44px 20px", border: `1.5px dashed ${T.borderLight}`, borderRadius: 16, color: T.textMuted, fontSize: 13.5 }}>{biten ? "Biten afiş yok." : "Henüz afiş isteği yok."}</div>}
+    {!liste ? !hata && <div style={{ fontSize: 13.5, color: T.textMuted }}>Yükleniyor…</div> : goster.length ? goster.map(a => <Istek key={a.id} a={a} clients={clients} duzenle={setForm} yenile={yenile} />) : <div style={{ textAlign: "center", padding: "44px 20px", border: `1.5px dashed ${T.borderLight}`, borderRadius: 16, color: T.textMuted, fontSize: 13.5 }}>{biten ? "Biten iş yok." : "Henüz istek yok."}</div>}
     {form && <Form key={form.id || "yeni"} ilk={form} {...{ clients, currentStaff, yenile }} kapat={() => setForm(null)} />}
   </div>;
 }

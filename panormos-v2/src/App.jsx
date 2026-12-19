@@ -6918,7 +6918,7 @@ const NAV=[
   {id:"emlakpanelim",label:"Emlak Panelim",icon:"🏘️"},
   {id:"onay",label:"Onay",icon:"✅"},
   {id:"raporlar",label:"Raporlar",icon:"📈"},
-  {id:"afis",label:"Afiş Stüdyosu",icon:"🎞️"},
+  {id:"afis",label:"Tasarım Stüdyosu",icon:"🎞️"},
 ];
 
 // Menü bölümleri (sırası ve başlıkları)
