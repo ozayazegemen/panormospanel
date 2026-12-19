@@ -32,21 +32,26 @@ function anlasma(m) {
   return Object.fromEntries(Object.entries(ig).map(([t, n]) => [t, parseInt(n) || 0]).filter(([, n]) => n > 0));
 }
 
-// Hesabın dünkü paylaşımları ve sayıları
-async function dunkuler(hesap, dun) {
-  const j = await graph(`/${hesap.id}/media?fields=id,caption,media_type,media_product_type,timestamp,permalink,like_count,comments_count&limit=25`);
+// Sosyal medya müşterisi: Instagram'ı bağlı ya da anlaşma adedi olan. EmlakPanelim'in yazılım müşterileri rapora girmez.
+const ajansMusterisi = (m) => musteriHesaplari(m).length > 0 || Object.keys(anlasma(m)).length > 0;
+const medyaTuru = (x) => x.media_product_type === "REELS" ? "reels" : x.media_type === "CAROUSEL_ALBUM" ? "carousel" : "post";
+
+// Hesabın dünkü paylaşımları ve sayıları; `say` verilirse dönem başından beri hesapta görünen bütün paylaşımlar türüne göre sayılır
+async function dunkuler(hesap, dun, donemBasi, say) {
+  const j = await graph(`/${hesap.id}/media?fields=id,caption,media_type,media_product_type,timestamp,permalink,like_count,comments_count&limit=100`);
+  if (donemBasi) for (const x of j.data || []) if (trGun(x.timestamp) >= donemBasi) say[medyaTuru(x)] = (say[medyaTuru(x)] || 0) + 1;
   const l = (j.data || []).filter(x => trGun(x.timestamp) === dun);
   return Promise.all(l.map(async x => {
     const o = {};
     try { const i = await graph(`/${x.id}/insights?metric=views,reach,saved,shares`); (i.data || []).forEach(d => { o[d.name] = d.values?.[0]?.value ?? 0; }); } catch (e) { /* sayı gelmeyebilir */ }
-    return { tur: TUR_AD[x.media_product_type === "REELS" ? "reels" : x.media_type === "CAROUSEL_ALBUM" ? "carousel" : "post"], saat: trSaat(x.timestamp), aciklama: [...(x.caption || "").replace(/\s+/g, " ")].slice(0, 90).join(""), baglanti: x.permalink, izlenme: o.views ?? null, erisim: o.reach ?? null, begeni: x.like_count || 0, yorum: x.comments_count || 0, kaydetme: o.saved ?? null, gonderme: o.shares ?? null };
+    return { tur: TUR_AD[medyaTuru(x)], saat: trSaat(x.timestamp), aciklama: [...(x.caption || "").replace(/\s+/g, " ")].slice(0, 90).join(""), baglanti: x.permalink, izlenme: o.views ?? null, erisim: o.reach ?? null, begeni: x.like_count || 0, yorum: x.comments_count || 0, kaydetme: o.saved ?? null, gonderme: o.shares ?? null };
   }));
 }
 
 async function gunlukRapor({ bugun = bugunTr() } = {}) {
   const db = veritabani(), eksik = [], oku = okuyucu(db, eksik);
   const dun = gunEkle(bugun, -1), yarin = gunEkle(bugun, 1), hafta = gunEkle(bugun, 7);
-  const [musteriler, ekip, cekimler, planlar, yayinlanan, takipci, fikirler, gorusmeler, notlar, isler, afisler, haklar] = await Promise.all([
+  const [tumMusteriler, ekip, cekimler, planlar, yayinlanan, takipci, fikirler, gorusmeler, notlar, isler, afisler, haklar] = await Promise.all([
     oku("müşteriler", "clients?deleted_at=is.null&select=*&order=name"),
     oku("çalışanlar", "staff?deleted_at=is.null&select=id,name"),
     oku("çekimler", `shoots?shoot_date=gte.${dun}&shoot_date=lte.${hafta}&select=*&order=shoot_date,shoot_time`),
@@ -60,7 +65,8 @@ async function gunlukRapor({ bugun = bugunTr() } = {}) {
     oku("afiş istekleri", "afis_istekleri?durum=in.(bekliyor,hazirlaniyor,onayda,revize)&select=baslik,client_id,durum,teslim"),
     oku("paylaşım hakları", `publishes?published_at=gte.${encodeURIComponent(gunBasi(gunEkle(bugun, -45)))}&select=client_id,platform,content_type,quantity,published_at`),
   ]);
-  const ad = (id) => musteriler.find(m => m.id === id)?.name || "Müşteri silinmiş", kisi = (id) => ekip.find(s => s.id === id)?.name || null;
+  const musteriler = tumMusteriler.filter(ajansMusterisi), hesaptaki = {};
+  const ad = (id) => tumMusteriler.find(m => m.id === id)?.name || "Müşteri silinmiş", kisi = (id) => ekip.find(s => s.id === id)?.name || null;
   const cekimAktif = cekimler.filter(c => c.status !== "cancelled");
   const cekimYaz = (c) => ({ gun: c.shoot_date, saat: (c.shoot_time || "").slice(0, 5), musteri: ad(c.client_id), is: c.title || "", yer: c.location || "", kisi: kisi(c.assigned_to), not: c.note || "", bitti: c.status === "done" });
 
@@ -69,7 +75,8 @@ async function gunlukRapor({ bugun = bugunTr() } = {}) {
     const hesaplar = musteriHesaplari(m);
     const t = takipci.filter(x => x.client_id === m.id), son = t.find(x => x.gun === dun), onceki = [...t].reverse().find(x => x.gun < dun), haftaOnce = t[0];
     const r = { id: m.id, musteri: m.name, bagli: hesaplar.length > 0, takipci: son?.takipci ?? null, takipciFark: son && onceki && gunFarki(onceki.gun, dun) === 1 ? son.takipci - onceki.takipci : null, takipciHafta: son && haftaOnce && haftaOnce.gun < dun ? { fark: son.takipci - haftaOnce.takipci, gun: gunFarki(haftaOnce.gun, dun) } : null, paylasimlar: [], hikaye: yayinlanan.filter(p => p.client_id === m.id && p.icerik_turu === "story").length, hatalar: [] };
-    const sonuc = await Promise.all(hesaplar.map(h => sureli(dunkuler(h, dun), 17000).then(l => l.map(x => hesaplar.length > 1 ? { ...x, hesap: h.kullanici } : x)).catch(e => { r.hatalar.push(`${h.kullanici ? "@" + h.kullanici : "Hesap"} okunamadı: ${e.message}`); return []; })));
+    const say = hesaptaki[m.id] = {}, donemBasi = donem(m, bugun)?.bas;
+    const sonuc = await Promise.all(hesaplar.map(h => sureli(dunkuler(h, dun, donemBasi, say), 17000).then(l => l.map(x => hesaplar.length > 1 ? { ...x, hesap: h.kullanici } : x)).catch(e => { r.hatalar.push(`${h.kullanici ? "@" + h.kullanici : "Hesap"} okunamadı: ${e.message}`); return []; })));
     r.paylasimlar = sonuc.flat().sort((a, b) => a.saat < b.saat ? -1 : 1);
     return r;
   }));
@@ -95,7 +102,9 @@ async function gunlukRapor({ bugun = bugunTr() } = {}) {
     const gelecek = planlar.filter(p => p.client_id === m.id && p.durum === "bekliyor" && trGun(p.zaman) >= bugun);
     if (Object.keys(k).length && d) {
       const yapilan = haklar.filter(h => h.client_id === m.id && /^(ig|instagram)$/i.test(h.platform || "") && trGun(h.published_at) >= d.bas);
-      const kalan = Object.entries(k).map(([tur, n]) => { const y = topla(yapilan.filter(h => h.content_type === tur), "quantity"); return { tur: TUR_AD[tur] || tur, anlasma: n, yapilan: y, planli: gelecek.filter(p => p.icerik_turu === tur && trGun(p.zaman) <= d.son).length, kalan: Math.max(0, n - y) }; });
+      const kalan = Object.entries(k).map(([tur, n]) => { 
+        // Instagram'dan elle yapılan paylaşım panelde yoktur; hangisi büyükse o sayılır. Hikâyeler yalnızca panelden sayılabilir.
+        const y = Math.max(topla(yapilan.filter(h => h.content_type === tur), "quantity"), hesaptaki[m.id]?.[tur] || 0); return { tur: TUR_AD[tur] || tur, anlasma: n, yapilan: y, planli: gelecek.filter(p => p.icerik_turu === tur && trGun(p.zaman) <= d.son).length, kalan: Math.max(0, n - y) }; });
       const gun = gunFarki(bugun, d.son) + 1;
       durumlar.push({ musteri: m.name, donem: d, kalanGun: gun, kalemler: kalan });
       const acik = kalan.filter(x => x.kalan - x.planli > 0);
@@ -193,7 +202,7 @@ async function hesapTara(m, bugun = bugunTr()) {
 }
 
 async function hepsiniTara() {
-  const musteriler = await veritabani().oku("clients?deleted_at=is.null&select=*&order=name");
+  const musteriler = (await veritabani().oku("clients?deleted_at=is.null&select=*&order=name")).filter(ajansMusterisi);
   const kuyruk = [...musteriler], cikti = [];
   // Instagram'ı yormamak için aynı anda 3 müşteri
   await Promise.all([1, 2, 3].map(async () => { for (let m; (m = kuyruk.shift());) { try { const s = await hesapTara(m); cikti.push({ musteri: m.name, sorun: s.reduce((t, h) => t + (h.bulgular?.length || 0), 0), hata: s.filter(h => h.hata).map(h => h.hata) }); } catch (e) { cikti.push({ musteri: m.name, hata: [e.message] }); } } }));

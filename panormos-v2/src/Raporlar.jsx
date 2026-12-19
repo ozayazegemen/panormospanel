@@ -76,7 +76,7 @@ function Gunluk({ v }) {
       {bagsiz.length > 0 && <Satir><Kalin>Instagram'ı panele bağlı olmayanlar:</Kalin> {bagsiz.map(r => r.musteri).join(", ")}</Satir>}
     </Bolum>
     <Bolum baslik="Anlaşma adetleri">
-      <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 8 }}>Panelde kayıtlı Instagram paylaşımlarına göre. Panele girilmeyen paylaşımlar sayılmaz.</div>
+      <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 8 }}>Instagram'dan elle yapılan paylaşımlar da sayılır. Elle yapılan hikâyeler görünmediği için sayılamaz.</div>
       {v.durumlar.length ? v.durumlar.map(d => <Satir key={d.musteri}><Kalin>{d.musteri}</Kalin> (döneme {d.kalanGun} gün var): {d.kalemler.map(k => `${k.yapilan}/${k.anlasma} ${k.tur.toLocaleLowerCase("tr-TR")}`).join(", ")}</Satir>) : <Yok>Aylık adet girilmiş müşteri yok.</Yok>}
     </Bolum>
   </>;
