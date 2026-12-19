@@ -27,8 +27,10 @@ function ReklamAyrimi({ client, hesap, kilitli }) {
     } catch (e) { setHata("Reklam listesi alınamadı: " + e.message); }
     setMesgul("");
   };
+  const otomatikMi = (p) => !!p.kaynak || !!p.supheli;
   const degistir = async (p, deger) => {
     const yeni = { ...elle, [p.id]: deger };
+    if (deger === otomatikMi(p)) delete yeni[p.id]; // otomatik sonuca dönünce elle işaret kalkar
     setElle(yeni); setMesgul("Kaydediliyor…"); setHata("");
     try {
       const r = await panelFetch("/.netlify/functions/planlayici", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ islem: "reklamli-yaz", client: client.id, ig: hesap || null, elle: yeni }) });
@@ -36,9 +38,9 @@ function ReklamAyrimi({ client, hesap, kilitli }) {
     } catch (e) { setElle(elle); setHata("İşaret kaydedilemedi: " + e.message); }
     setMesgul("");
   };
-  const isaretli = (p) => typeof elle[p.id] === "boolean" ? elle[p.id] : p.reklamli || p.supheli;
+  const isaretli = (p) => typeof elle[p.id] === "boolean" ? elle[p.id] : otomatikMi(p);
   const liste = [...(veri?.paylasimlar || [])].sort((a, b) => b.izlenme - a.izlenme);
-  const neden = (p) => typeof elle[p.id] === "boolean" ? "Elle işaretlendi" : p.reklamli ? "Meta'da reklamı var" : p.supheli ? "Reklam olabilir: çok izlenmiş, etkileşimi düşük" : "";
+  const neden = (p) => typeof elle[p.id] === "boolean" ? (elle[p.id] ? "Reklam diye işaretlendi" : "Reklam değil diye işaretlendi") : p.kaynak ? "Meta'da reklamı var" : p.supheli ? "Reklam olabilir: çok izlenmiş, etkileşimi düşük" : "";
   return <div style={{ marginTop: 12, borderTop: `1px solid ${T.border}`, paddingTop: 10 }}>
     <button type="button" aria-expanded={acik} onClick={() => { setAcik(!acik); if (!acik && !veri && !mesgul) getir(false); }} style={{ background: "none", border: "none", padding: 0, cursor: "pointer", font: "inherit", fontSize: 12.5, fontWeight: 700, color: T.indigoText, textAlign: "left" }}>{acik ? "▾" : "▸"} Reklam verilen paylaşımları kontrol et{veri ? ` (${liste.filter(isaretli).length} tanesi analize katılmıyor)` : ""}</button>
     {acik && <>

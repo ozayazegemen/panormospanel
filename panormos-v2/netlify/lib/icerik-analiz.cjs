@@ -36,7 +36,8 @@ function hazirla(medya, reklam = {}, simdi = Date.now()) {
   });
   const temel = liste.filter(x => !x.reklamli && !x.yeni);
   const izlenmeNormali = ortanca(temel.map(x => x.izlenme)), oranNormali = ortanca(temel.map(x => x.etkilesimOrani).filter(v => v !== null));
-  for (const x of temel) x.supheli = !x.elle && temel.length >= 8 && x.izlenme >= izlenmeNormali * 3 && x.etkilesimOrani !== null && x.etkilesimOrani < oranNormali * 0.6;
+  for (const x of liste) x.benzer = !x.yeni && temel.length >= 8 && x.izlenme >= izlenmeNormali * 3 && x.etkilesimOrani !== null && x.etkilesimOrani < oranNormali * 0.6;
+  for (const x of temel) x.supheli = x.benzer && !x.elle;
   // Karşılaştırma tabanı: reklamsız ve en az 3 günlük paylaşımlar
   const taban = temel.filter(x => !x.supheli);
   const ort = ortanca(taban.map(x => x.izlenme));
@@ -217,7 +218,7 @@ async function reklamListesi(clientId, igId, zorla) {
   const medya = satirlar.flatMap(s => s.veri?.medya || []).filter(x => x.tur !== "story");
   const reklam = await reklamDurumu(db, clientId, secilen, medya, zorla);
   const { liste } = hazirla(medya, reklam);
-  return { eksikAy: AY_SAYISI - satirlar.length, notlar: reklam.notlar, elle: reklam.elle, paylasimlar: liste.map(({ id, tarih, tur, aciklama, baglanti, gorsel, izlenme, etkilesimOrani, reklamli, supheli }) => ({ id, tarih, tur, aciklama, baglanti, gorsel, izlenme, etkilesimOrani, reklamli, supheli: !!supheli, kaynak: reklam.otomatik[id] || null })) };
+  return { eksikAy: AY_SAYISI - satirlar.length, notlar: reklam.notlar, elle: reklam.elle, paylasimlar: liste.map(({ id, tarih, tur, aciklama, baglanti, gorsel, izlenme, etkilesimOrani, reklamli, benzer }) => ({ id, tarih, tur, aciklama, baglanti, gorsel, izlenme, etkilesimOrani, reklamli, supheli: !!benzer, kaynak: reklam.otomatik[id] || null })) };
 }
 
 module.exports = { reklamListesi, analizEt, hazirla, istemKur, duzenle, SEMA };
