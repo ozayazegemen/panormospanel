@@ -89,7 +89,7 @@ function HesapSorunlari({ r }) {
     {!v.bagli && <Yok>Bu müşterinin Instagram hesabı panele bağlanınca taranabilir.</Yok>}
     {y && <div style={{ background: T.bgInput, border: `1px solid ${T.border}`, borderRadius: 12, padding: "12px 14px", marginBottom: 12, fontSize: 13.5, lineHeight: 1.6, color: T.textSecondary }}>
       <div style={{ color: T.textPrimary, fontWeight: 700 }}>{y.ozet}</div>
-      {[["Neden izlenmiyor?", y.izlenme], ["Neden takipçi gelmiyor?", y.takipci]].map(([b, m]) => m && <div key={b} style={{ marginTop: 8 }}><Kalin>{b}</Kalin> {m}</div>)}
+      {[["İyi yönleri:", y.iyi], ["Neden izlenmiyor?", y.izlenme], ["Neden takipçi gelmiyor?", y.takipci]].map(([b, m]) => m && <div key={b} style={{ marginTop: 8 }}><Kalin>{b}</Kalin> {m}</div>)}
       {y.yapilacak?.length > 0 && <div style={{ marginTop: 8 }}><Kalin>Yapılacaklar</Kalin><ol style={{ margin: "4px 0 0", paddingLeft: 20 }}>{y.yapilacak.map((x, i) => <li key={i}>{x}</li>)}</ol></div>}
     </div>}
     {v.hesaplar.map((h, i) => <div key={i} style={{ marginBottom: 12 }}>
@@ -103,7 +103,21 @@ function HesapSorunlari({ r }) {
   </Acilir>;
 }
 
+// Departman raporu: ekip yazar (tur = 'departman'). Yapı: { departman, calisan, baslik, ozet, bolumler: [{ baslik, maddeler: [{ metin, kaynak }] }], yapilacak: [], eksik: [] }
+function DepartmanRaporu({ r }) {
+  const v = r.veri;
+  return <Acilir baslik={v.baslik} sag={gunAdi(r.gun, true)}>
+    <div style={{ fontSize: 13.5, lineHeight: 1.6, color: T.textSecondary }}>
+      {v.calisan && <div style={{ fontSize: 12.5, color: T.textMuted }}>Hazırlayan: {v.calisan}</div>}
+      {v.ozet && <div style={{ color: T.textPrimary, fontWeight: 700, margin: "4px 0 8px" }}>{v.ozet}</div>}
+      {(v.bolumler || []).map((b, i) => <Acilir key={i} baslik={b.baslik} sag={`${b.maddeler.length} madde`}><ul style={{ margin: 0, paddingLeft: 20 }}>{b.maddeler.map((m, k) => <li key={k} style={{ marginBottom: 6, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.metin}{guvenli(m.kaynak) && <> <a href={m.kaynak} target="_blank" rel="noopener noreferrer" style={{ color: T.amberText }}>Kaynak</a></>}</li>)}</ul></Acilir>)}
+      {[["Yapılacaklar", v.yapilacak], ["Eksik kalanlar", v.eksik]].map(([b, l]) => l?.length > 0 && <div key={b} style={{ marginTop: 10 }}><Kalin>{b}</Kalin><ul style={{ margin: "4px 0 0", paddingLeft: 20 }}>{l.map((x, i) => <li key={i}>{x}</li>)}</ul></div>)}
+    </div>
+  </Acilir>;
+}
+
 export default function RaporlarPage() {
+  const [departmanlar, setDepartmanlar] = useState(null);
   const [sekme, setSekme] = useState("gunluk");
   const [gunler, setGunler] = useState(null);
   const [gun, setGun] = useState("");
@@ -112,12 +126,14 @@ export default function RaporlarPage() {
   const [hata, setHata] = useState("");
   const [mesaj, setMesaj] = useState("");
   const yukle = useCallback(async () => {
-    const [g, h] = await Promise.all([
+    const [g, h, d] = await Promise.all([
       supabase.from("ekip_raporlari").select("gun,guncellendi_at").eq("tur", "gunluk").order("gun", { ascending: false }).limit(60),
       supabase.from("ekip_raporlari").select("*").eq("tur", "hesap"),
+      supabase.from("ekip_raporlari").select("anahtar,gun,veri").eq("tur", "departman").order("gun", { ascending: false }).limit(200),
     ]);
-    const e = g.error || h.error;
+    const e = g.error || h.error || d.error;
     if (e) return setHata(e.message);
+    setDepartmanlar(Object.entries(d.data.reduce((a, r) => { (a[r.veri.departman] = a[r.veri.departman] || []).push(r); return a; }, {})).sort(([a], [b]) => a.localeCompare(b, "tr")));
     setHata(""); setGunler(g.data); setGun(x => x && g.data.some(d => d.gun === x) ? x : g.data[0]?.gun || "");
     const agirlik = (r) => r.veri.hesaplar.reduce((s, x) => s + (x.bulgular || []).reduce((t, b) => t + ({ yuksek: 100, orta: 10, dusuk: 1 })[b.onem], 0), 0);
     setHesaplar(h.data.sort((a, b) => agirlik(b) - agirlik(a) || a.veri.musteri.localeCompare(b.veri.musteri, "tr")));
@@ -140,14 +156,15 @@ export default function RaporlarPage() {
   return <div style={{ maxWidth: 960 }}>
     <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 16 }}>
       <div style={{ display: "flex", gap: 4, background: T.bgInput, borderRadius: 10, padding: 4 }}>
-        {[["gunluk", "Günlük rapor"], ["hesap", "Hesap sorunları"]].map(([v, l]) => <button key={v} type="button" aria-pressed={sekme === v} onClick={() => setSekme(v)} style={{ padding: "9px 15px", borderRadius: 8, border: "none", background: sekme === v ? T.bgCard : "transparent", color: sekme === v ? T.textPrimary : T.textMuted, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>{l}</button>)}
+        {[["gunluk", "Günlük rapor"], ["hesap", "Hesap sorunları"], ["departman", "Departman raporları"]].map(([v, l]) => <button key={v} type="button" aria-pressed={sekme === v} onClick={() => setSekme(v)} style={{ padding: "9px 15px", borderRadius: 8, border: "none", background: sekme === v ? T.bgCard : "transparent", color: sekme === v ? T.textPrimary : T.textMuted, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>{l}</button>)}
       </div>
       {sekme === "gunluk" && gunler?.length > 0 && <div style={{ width: 230 }}><Select value={gun} onChange={e => setGun(e.target.value)}>{gunler.map(d => <option key={d.gun} value={d.gun}>{gunAdi(d.gun)}</option>)}</Select></div>}
-      <Btn onClick={() => yenidenYap(sekme)}>{sekme === "hesap" ? "Hesapları yeniden tara" : "Bugünün raporunu yenile"}</Btn>
+      {sekme !== "departman" && <Btn onClick={() => yenidenYap(sekme)}>{sekme === "hesap" ? "Hesapları yeniden tara" : "Bugünün raporunu yenile"}</Btn>}
     </div>
     {mesaj && <div role="status" style={{ fontSize: 13, color: T.amberText, marginBottom: 12 }}>{mesaj}</div>}
     {hata && <div style={{ fontSize: 13.5, color: T.redText, marginBottom: 12 }}>Raporlar yüklenemedi: {hata}</div>}
-    {sekme === "gunluk" ? gunler && !gunler.length ? <Yok>Henüz rapor yok. Her sabah 09:00'da kendiliğinden hazırlanır.</Yok> : rapor ? <>
+    {sekme === "departman" ? departmanlar && (!departmanlar.length ? <Yok>Henüz departman raporu yok.</Yok> : departmanlar.map(([ad, l]) => <Bolum key={ad} baslik={ad}>{l.map(r => <DepartmanRaporu key={r.anahtar} r={r} />)}</Bolum>))
+      : sekme === "gunluk" ? gunler && !gunler.length ? <Yok>Henüz rapor yok. Her sabah 09:00'da kendiliğinden hazırlanır.</Yok> : rapor ? <>
       <div style={{ fontSize: 12.5, color: T.textMuted, marginBottom: 12 }}>Hazırlanma: {saat(rapor.guncellendi_at)}</div><Gunluk key={rapor.guncellendi_at} v={rapor.veri} /></> : !hata && <Yok>Yükleniyor…</Yok>
       : hesaplar && !hesaplar.length ? <Yok>Henüz tarama yapılmadı. "Hesapları yeniden tara" düğmesine basın.</Yok> : hesaplar ? <Bolum baslik="Müşteri hesaplarındaki sorunlar">
         <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 8 }}>Son 90 günün Instagram sayılarından çıkarıldı, en sorunlu hesap üstte. Her pazartesi yenilenir. Reklam verilen paylaşımlar sayıları yükseltmiş olabilir.</div>

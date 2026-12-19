@@ -4,13 +4,15 @@
 -- Yalnızca sunucu yazar, yalnızca yönetici okur.
 create table if not exists public.ekip_raporlari (
   anahtar text primary key,
-  tur text not null check (tur in ('gunluk','hesap')),
+  tur text not null check (tur in ('gunluk','hesap','departman')),
   gun date not null default current_date,
   client_id uuid references public.clients(id) on delete cascade,
   veri jsonb not null default '{}',
   yorum jsonb,                                    -- ekibin yazdığı yorum (hesap taramasında): sorunlar ve yapılacaklar
   guncellendi_at timestamptz not null default now()
 );
+alter table public.ekip_raporlari drop constraint if exists ekip_raporlari_tur_check;
+alter table public.ekip_raporlari add constraint ekip_raporlari_tur_check check (tur in ('gunluk','hesap','departman'));
 create index if not exists ekip_raporlari_tur on public.ekip_raporlari (tur, gun desc);
 alter table public.ekip_raporlari enable row level security;
 revoke all on public.ekip_raporlari from anon;

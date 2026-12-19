@@ -4682,10 +4682,15 @@ function ShootsPage({ clients, staff, currentStaff, refreshData }) {
   const [showPast, setShowPast] = useState(false);
   const [view, setView] = useState("week");      // "week" | "list"
   const [weekOffset, setWeekOffset] = useState(0);
+  const [fikirler, setFikirler] = useState([]);   // bekleyen çekim fikirleri (Fikirler bölümünden)
+  const [metinId, setMetinId] = useState(null);   // çekim metinleri açık olan müşteri
 
   const load = async () => {
-    const { data } = await supabase.from('shoots').select('*').order('shoot_date', { ascending: true });
-    setShoots(data || []);
+    const [{ data }, { data: f }] = await Promise.all([
+      supabase.from('shoots').select('*').order('shoot_date', { ascending: true }),
+      supabase.from('ideas').select('id,title,description,category,client_name').is('deleted_at', null).eq('status', 'planned').order('created_at', { ascending: false }),
+    ]);
+    setShoots(data || []); setFikirler(f || []);
     setLoading(false);
   };
   useEffect(() => { load(); }, []);
@@ -4699,6 +4704,15 @@ function ShootsPage({ clients, staff, currentStaff, refreshData }) {
   const openEdit = (s) => {
     setForm({ id: s.id, client_id: s.client_id || "", title: s.title || "", shoot_date: s.shoot_date || "", shoot_time: s.shoot_time || "", location: s.location || "", assigned_to: s.assigned_to || "", repeat_type: "once", note: s.note || "", status: s.status || "planned", eskiTarih: s.shoot_date || "", eskiSaat: s.shoot_time || "" });
     setModal(true);
+  };
+
+  // Çekime gitmeden okunacak metinler: o müşterinin Fikirler'deki "Planlandı" kayıtları
+  const metinler = (id) => { const ad = clients.find(c => c.id === id)?.name; return ad ? fikirler.filter(f => f.client_name === ad) : []; };
+  const metinDugmesi = (s) => { const n = metinler(s.client_id).length; return n > 0 && s.status !== "done" ? <button type="button" onClick={() => setMetinId(s.client_id)} style={{ fontSize: 12, fontWeight: 700, color: "#fff", background: T.amber, padding: "6px 10px", borderRadius: 8, border: "none", cursor: "pointer", fontFamily: "inherit" }}>Çekilecekler ({n})</button> : null; };
+  const cekildi = async (f) => {
+    const { error } = await supabase.from('ideas').update({ status: "completed" }).eq('id', f.id);
+    if (error) return swalAlert("Kaydedilemedi: " + error.message);
+    setFikirler(l => l.filter(x => x.id !== f.id));
   };
 
   // Müşteriye WhatsApp bilgi mesajı (emoji yok; WhatsApp'ta bozuk çıkıyor)
@@ -4896,6 +4910,7 @@ function ShootsPage({ clients, staff, currentStaff, refreshData }) {
                               {done && <div style={{ fontSize: 9, color: T.green, fontWeight: 700, marginTop: 2 }}>✓ Çekildi</div>}
                             </div>
                           </div>
+                          {metinler(s.client_id).length > 0 && !done && <div style={{ marginTop: 7 }}>{metinDugmesi(s)}</div>}
                         </div>
                       );
                     })}
@@ -4944,6 +4959,7 @@ function ShootsPage({ clients, staff, currentStaff, refreshData }) {
                           </div>
                           {s.note && <div style={{ fontSize: 11, color: T.textMuted, marginTop: 3, fontStyle: "italic" }}>📝 {s.note}</div>}
                         </div>
+                        {metinDugmesi(s)}
                         {leadWaPhone(cli?.phone) && !done && <button onClick={() => whatsappAc(cli, cekimMesaji(cli, s.title, [s.shoot_date], s.shoot_time, s.location, false))} title="Müşteriye çekim bilgisini WhatsApp'tan gönder" style={{ fontSize: 11, fontWeight: 600, color: "#fff", background: "#25D366", padding: "5px 10px", borderRadius: 6, border: "none", cursor: "pointer" }}>WhatsApp</button>}
                         <button onClick={() => openEdit(s)} style={{ background: "none", border: "none", color: T.textMuted, cursor: "pointer", fontSize: 14 }}>✏️</button>
                         <button onClick={() => del(s.id)} style={{ background: "none", border: "none", color: T.redText, cursor: "pointer", fontSize: 15 }}>✕</button>
@@ -4957,6 +4973,14 @@ function ShootsPage({ clients, staff, currentStaff, refreshData }) {
         )}
       </>}
 
+      {metinId && <Modal title={`Çekilecekler: ${clientName(metinId)}`} onClose={() => setMetinId(null)} width={760}>
+        {metinler(metinId).length === 0 && <div style={{ fontSize: 14, color: T.textMuted }}>Bekleyen metin kalmadı.</div>}
+        {metinler(metinId).map(f => <details key={f.id} style={{ borderTop: `1px solid ${T.border}`, padding: "12px 0" }}>
+          <summary style={{ cursor: "pointer", fontSize: 15, fontWeight: 700, color: T.textPrimary }}>{f.title}{f.category && <span style={{ fontSize: 12.5, fontWeight: 500, color: T.textMuted }}> · {f.category}</span>}</summary>
+          <div style={{ whiteSpace: "pre-wrap", fontSize: 14, lineHeight: 1.6, color: T.textSecondary, margin: "10px 0", overflowWrap: "anywhere" }}>{f.description}</div>
+          <Btn onClick={() => cekildi(f)}>Bunu çektik</Btn>
+        </details>)}
+      </Modal>}
       {modal && (
         <Modal title={form.id ? "✏️ Çekimi Düzenle" : "📷 Yeni Çekim Planla"} onClose={() => setModal(false)} width={540}>
           <FormField label="Müşteri">
