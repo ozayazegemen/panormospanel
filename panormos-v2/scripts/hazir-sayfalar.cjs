@@ -180,7 +180,7 @@ ${altBilgi}`,
       resim: y.kapak || "",
       veri: [{ "@context": "https://schema.org", "@type": "BlogPosting", headline: y.baslik, description: kisalt(y.ozet || ""), image: y.kapak ? [y.kapak] : undefined, datePublished: y.yayin_tarihi, dateModified: y.guncellenme || y.yayin_tarihi, inLanguage: "tr-TR", mainEntityOfPage: `${SITE}/blog/${encodeURIComponent(y.slug)}`, author: { "@type": "Organization", name: "Panormos Medya", url: `${SITE}/` }, publisher: { "@id": `${SITE}/#isletme`, name: "Panormos Medya" } }],
       govde: `<article><p><a href="/blog">← Tüm yazılar</a></p><h1>${kac(y.baslik)}</h1>${y.ozet ? `<p><strong>${kac(y.ozet)}</strong></p>` : ""}
-${y.kapak ? `<img src="${kac(y.kapak)}" alt="">` : ""}
+${y.kapak ? `<img src="${kac(y.kapak)}" alt="${kac(y.baslik)} yazısının kapak görseli">` : ""}
 ${blogHtml(y.icerik)}</article>
 ${altBilgi}`,
     }));

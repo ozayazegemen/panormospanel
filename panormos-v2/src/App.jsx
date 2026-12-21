@@ -14680,7 +14680,7 @@ const BLOG_CSS = `
 function BlogKarti({ y }) {
   return (
     <a href={`/blog/${y.slug}`} className="bcard">
-      {y.kapak ? <img className="bcard-img" src={y.kapak} alt="" loading="lazy" /> : <div className="bcard-noimg" aria-hidden="true"></div>}
+      {y.kapak ? <img className="bcard-img" src={y.kapak} alt={`${y.baslik} yazısının kapak görseli`} loading="lazy" /> : <div className="bcard-noimg" aria-hidden="true"></div>}
       <div className="bcard-body">
         <span className="bcard-cat">{y.kategori}</span>
         <h3>{y.baslik}</h3>
@@ -14791,7 +14791,7 @@ function BlogSite() {
           <div className="blog-main"><div className="wrap">
             {yazi && (
               <article className="post">
-                {yazi.kapak && <img className="post-cover" src={yazi.kapak} alt="" />}
+                {yazi.kapak && <img className="post-cover" src={yazi.kapak} alt={`${yazi.baslik} yazısının kapak görseli`} />}
                 {yazi.ozet && <p className="post-lead">{yazi.ozet}</p>}
                 <div className="post-body"><BlogIcerik metin={yazi.icerik} /></div>
                 <div className="post-cta">
