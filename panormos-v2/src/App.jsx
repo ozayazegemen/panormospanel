@@ -14714,6 +14714,22 @@ function LandingBlog() {
     </section>
   );
 }
+function SayfaBulunamadi() {
+  useEffect(() => {
+    document.title = "Sayfa bulunamadı | Panormos Medya";
+    const m = document.createElement("meta"); m.name = "robots"; m.content = "noindex"; document.head.appendChild(m);
+    return () => m.remove();
+  }, []);
+  return <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, background: "#FFF6EA", color: "#0E0E14", fontFamily: "'Manrope',-apple-system,'Segoe UI',sans-serif", textAlign: "center" }}>
+    <div style={{ maxWidth: 460 }}>
+      <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 22 }}>panormos <span style={{ color: "#F25124" }}>medya.</span></div>
+      <div style={{ fontSize: 64, fontWeight: 900, lineHeight: 1, marginBottom: 12 }}>404</div>
+      <h1 style={{ fontSize: 22, fontWeight: 800, margin: "0 0 10px" }}>Sayfa bulunamadı</h1>
+      <p style={{ fontSize: 15, lineHeight: 1.6, color: "#4A4756", margin: "0 0 24px" }}>Aradığınız adres değişmiş ya da kaldırılmış olabilir.</p>
+      <a href="/" style={{ display: "inline-block", background: "#F25124", color: "#fff", fontWeight: 800, fontSize: 14, padding: "12px 22px", borderRadius: 12, textDecoration: "none" }}>Ana sayfaya dön</a>
+    </div>
+  </div>;
+}
 function BlogSite() {
   const yol = window.location.pathname.replace(/\/+$/, "");
   const slug = yol.startsWith("/blog/") ? decodeURIComponent(yol.slice(6)) : "";
@@ -15470,6 +15486,8 @@ export default function App() {
   if (authLoading) return <div style={{display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",background:T.bg,color:T.textMuted}}>Yükleniyor...</div>;
   if (!session) {
     if (showLogin) return <Login onLogin={() => {}} />;
+    // Olmayan adres: ana sayfa yerine "bulunamadı" ekranı, Google'a da listeleme denir (giriş yapan personelde panel her adreste açılır)
+    if (!/^\/(index\.html|panel|login|giris)?\/?$/.test(window.location.pathname)) return <SayfaBulunamadi />;
     return <Site onEnter={() => { setShowLogin(true); window.scrollTo(0,0); }} />;
   }
 
