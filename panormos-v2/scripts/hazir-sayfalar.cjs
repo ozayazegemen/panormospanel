@@ -86,7 +86,7 @@ const ISLETME = {
   telephone: "+905364716012",
   email: "info@panormosmedya.com",
   address: { "@type": "PostalAddress", addressLocality: "Bandırma", addressRegion: "Balıkesir", addressCountry: "TR" },
-  areaServed: [{ "@type": "City", name: "Bandırma" }, { "@type": "AdministrativeArea", name: "Balıkesir" }, { "@type": "Country", name: "Türkiye" }],
+  areaServed: [{ "@type": "City", name: "Bandırma" }, { "@type": "City", name: "Erdek" }, { "@type": "AdministrativeArea", name: "Balıkesir" }, { "@type": "Country", name: "Türkiye" }],
   sameAs: ["https://instagram.com/panormosmedya"],
 };
 const TEMEL_VERI = { "@context": "https://schema.org", "@graph": [{ "@type": "WebSite", "@id": `${SITE}/#site`, name: "Panormos Medya", alternateName: "Panormos", url: `${SITE}/`, inLanguage: "tr-TR" }, ISLETME] };
@@ -113,10 +113,10 @@ async function calistir() {
   dene("ana sayfa", () => sayfaYaz(sablon, {
     yol: "/",
     baslik: "Panormos Medya — Bandırma Sosyal Medya ve Dijital Reklam Ajansı",
-    aciklama: "Bandırma merkezli dijital ajans: Instagram ve sosyal medya yönetimi, Meta reklamları, SEO, tanıtım filmi ve drone çekimi, tasarım, web sitesi ve QR menü.",
+    aciklama: "Bandırma merkezli, Erdek'e de hizmet veren dijital ajans: Instagram ve sosyal medya yönetimi, Meta reklamları, SEO, tanıtım filmi ve drone çekimi, tasarım, web sitesi ve QR menü.",
     resim: `${SITE}/isler/qr-menu.jpg`,
     govde: `<header><h1>Panormos Medya: Bandırma Sosyal Medya ve Dijital Reklam Ajansı</h1>
-<p>Bandırma ve Balıkesir'deki işletmeler için sosyal medya yönetimi, reklam, içerik üretimi, tasarım ve yazılım hizmeti veriyoruz.</p></header>
+<p>Bandırma, Erdek ve Balıkesir'deki işletmeler için sosyal medya yönetimi, reklam, içerik üretimi, tasarım ve yazılım hizmeti veriyoruz.</p></header>
 <section><h2>Hizmetler</h2>
 ${HIZMETLER.map((h) => `<article><h3>${kac(h.baslik)}</h3><p>${kac(h.metin)}</p><ul>${(h.etiket || []).map((e) => `<li>${kac(e)}</li>`).join("")}</ul></article>`).join("\n")}</section>
 <section><h2>İşlerimiz</h2>
