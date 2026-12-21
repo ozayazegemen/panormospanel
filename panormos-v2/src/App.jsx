@@ -15630,5 +15630,5 @@ export {
   TR_MONTHS, monthRefLabel, currentMonthRef, exportPerfectExcel, downloadPdfFromHTML, PRINT_STYLES, footerHTML,
   cariHesapla, muhasebeHareketleri, invoiceDueDate, invoiceDueAlerts, invoiceDueLabel, printClientStatement, bankNorm, bankCatLabel, swalAlert, swalConfirm, panelFetch,
   raporHTML, raporKapak, raporKPI, raporBolum, raporIkili, raporKutu, raporTablo, raporVurgular, grafikCubuk, grafikCizgi, grafikHalka, grafikYatayCubuk, grafikIlerleme,
-  rSayi, rKisa, rKacis, rDegisim, RAPOR_PALET, loadQuoteSettings, openPrintWindow, openPreviewWindow,
+  rSayi, rKisa, rKacis, rDegisim, RAPOR_PALET, loadQuoteSettings, openPrintWindow, openPreviewWindow, htmlToPdfBlob,
 };

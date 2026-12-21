@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { supabase } from "./supabaseClient";
 import { T, THEME, DARK, LIGHT } from "./theme";
-import { Btn, Select, StatCard, swalAlert, panelFetch, downloadPdfFromHTML, openPrintWindow } from "./App.jsx";
+import { Btn, Select, StatCard, swalAlert, panelFetch, downloadPdfFromHTML, openPrintWindow, htmlToPdfBlob } from "./App.jsx";
 
 // Panel → Raporlar: her sabah 09:00'da hazırlanan günlük rapor (dün + bugünün planı) ve müşteri hesap taraması.
 // Veriyi sunucu yazar (netlify/lib/rapor.cjs), yalnızca yönetici okur. Tablo: supabase/ekip-kurulum-2.sql
@@ -80,7 +80,7 @@ function Acilir({ baslik, sag, children, acikBasla = false, cikti }) {
       <button type="button" style={kucukDugme} title={`${cikti.baslik}: PDF indir`} onClick={() => setTek("pdf")}>PDF</button>
     </span>}
     </div>
-    {acik && <HepsiAcik.Provider value={hepsi || !!tek}><div ref={kutu} style={{ paddingBottom: 10 }}>{children}</div></HepsiAcik.Provider>}
+    {acik && <HepsiAcik.Provider value={hepsi || !!tek}><div ref={kutu} data-cikti-baslik={cikti?.baslik} data-cikti-dosya={cikti?.dosya} style={{ paddingBottom: 10 }}>{children}</div></HepsiAcik.Provider>}
   </div>;
 }
 
@@ -205,11 +205,44 @@ export default function RaporlarPage() {
     [20, 40, 90, 180, 300].forEach(s => setTimeout(yukle, s * 1000)); setTimeout(() => setMesaj(""), (is === "hesap" ? 300 : 40) * 1000);
   };
   const [cikti, setCikti] = useState(null);
-  const kutu = useRef(null);
+  const [ayriSurer, setAyriSurer] = useState(false);
+  const kutu = useRef(null), klasor = useRef(null);
+  // Her biri ayrı PDF: bir kez klasör seçilir, satırların hepsi o klasöre ayrı dosya olarak yazılır
+  const ayriBaslat = async () => {
+    if (ayriSurer) return;
+    klasor.current = null;
+    if (window.showDirectoryPicker) {
+      try { klasor.current = await window.showDirectoryPicker({ mode: "readwrite", startIn: "downloads" }); }
+      catch (e) { if (e?.name === "AbortError") return; klasor.current = null; }
+    }
+    setCikti("ayri");
+  };
+  const ayriYaz = async (parcalar) => {
+    setAyriSurer(true);
+    const kullanilan = new Set(); let biten = 0, hatali = 0;
+    for (const p of parcalar) {
+      let ad = p.dosya || "Rapor", n = 2; while (kullanilan.has(ad)) ad = `${p.dosya}-${n++}`; kullanilan.add(ad);
+      setMesaj(`PDF'ler hazırlanıyor: ${biten + 1} / ${parcalar.length}`);
+      try {
+        const blob = await htmlToPdfBlob(p.html, "portrait");
+        if (klasor.current) { const fh = await klasor.current.getFileHandle(ad + ".pdf", { create: true }); const w = await fh.createWritable(); await w.write(blob); await w.close(); }
+        else { const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = ad + ".pdf"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); await new Promise(r => setTimeout(r, 400)); }
+        biten++;
+      } catch (e) { hatali++; }
+    }
+    setAyriSurer(false);
+    setMesaj(`${biten} PDF ${klasor.current ? `"${klasor.current.name}" klasörüne kaydedildi` : "indirildi"}.${hatali ? ` ${hatali} tanesi oluşturulamadı.` : ""}`);
+    setTimeout(() => setMesaj(""), 15000);
+  };
   useEffect(() => {
     if (!cikti) return;
     const tur = cikti; setCikti(null);
     if (!kutu.current) return;
+    if (tur === "ayri") {
+      const parcalar = [...kutu.current.querySelectorAll("[data-cikti-dosya]")].map(el => ({ html: raporBelgesi(el.innerHTML, el.dataset.ciktiBaslik, cikisZamani()), dosya: dosyaAdi(el.dataset.ciktiDosya) }));
+      if (!parcalar.length) return swalAlert("Bu sekmede ayrı indirilecek rapor yok.");
+      ayriYaz(parcalar); return;
+    }
     const bugun = new Date().toLocaleDateString("sv-SE");
     const [baslik, dosya] = sekme === "gunluk" ? [`Günlük rapor: ${gun ? gunAdi(gun) : ""}`, `Gunluk-Rapor-${gun || bugun}`] : sekme === "hesap" ? ["Müşteri hesaplarındaki sorunlar", `Hesap-Sorunlari-${bugun}`] : ["Departman raporları", `Departman-Raporlari-${bugun}`];
     const html = raporBelgesi(kutu.current.innerHTML, baslik, `Çıktı alınma: ${new Date().toLocaleString("tr-TR", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}`);
@@ -226,7 +259,8 @@ export default function RaporlarPage() {
       {sekme !== "departman" && <Btn onClick={() => yenidenYap(sekme)}>{sekme === "hesap" ? "Hesapları yeniden tara" : "Bugünün raporunu yenile"}</Btn>}
       <div style={{ display: "flex", gap: 8, marginLeft: "auto" }}>
         <Btn disabled={!icerikVar} onClick={() => icerikVar && setCikti("yazdir")} title="Açılır bölümlerin hepsi açık yazdırılır">Yazdır</Btn>
-        <Btn variant="primary" disabled={!icerikVar} onClick={() => icerikVar && setCikti("pdf")} title="Açılır bölümlerin hepsi açık PDF olur">PDF indir</Btn>
+        <Btn disabled={!icerikVar} onClick={() => icerikVar && setCikti("pdf")} title="Sekmedeki her şey tek PDF dosyası olur">Tümü tek PDF</Btn>
+        <Btn variant="primary" disabled={!icerikVar || ayriSurer} onClick={() => icerikVar && ayriBaslat()} title="Her müşteri ya da her rapor ayrı PDF dosyası olur; bir kez klasör seçersiniz">{ayriSurer ? "Hazırlanıyor…" : "Her biri ayrı PDF"}</Btn>
       </div>
     </div>
     {mesaj && <div role="status" style={{ fontSize: 13, color: T.amberText, marginBottom: 12 }}>{mesaj}</div>}
