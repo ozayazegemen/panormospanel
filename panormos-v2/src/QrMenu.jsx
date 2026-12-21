@@ -68,6 +68,10 @@ export default function QrMenu({ slug }) {
       if (iptal) return;
       setKategoriler(k || []); setUrunler(u || []); setMenu(m);
       document.title = `Menü | ${m.ad}`;
+      // Örnek menüler Google'da çıkmasın (sitemap'te de yoklar)
+      if (["ornek-restoran", "restoran", "cafe", "burger", "lokanta", "bar"].includes(slug) && !document.querySelector('meta[name="robots"]')) {
+        const r = document.createElement("meta"); r.name = "robots"; r.content = "noindex"; document.head.appendChild(r);
+      }
     })();
     return () => { iptal = true; };
   }, [slug]);

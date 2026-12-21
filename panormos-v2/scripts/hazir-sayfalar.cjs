@@ -195,6 +195,7 @@ ${altBilgi}`,
       baslik: `Menü | ${ad}`,
       aciklama: `${m.ad} dijital menüsü: güncel ürünler ve fiyatlar.${m.adres ? ` ${m.adres}` : ""}`,
       resim: m.logo || "",
+      robots: ["ornek-restoran", "restoran", "cafe", "burger", "lokanta", "bar"].includes(m.slug) ? "noindex" : "",
       govde: `<h1>${kac(ad)} menüsü</h1>${m.adres ? `<p>${kac(m.adres)}</p>` : ""}<p>Dijital menü: <a href="/">Panormos Medya</a></p>`,
     }));
   }
