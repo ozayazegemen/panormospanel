@@ -38,7 +38,7 @@ body { margin: 0; padding: 0 30px; background: #fff; color: #0E0E14; font-family
 .ust h1 { margin: 6px 0 2px; font-size: 21px; }
 .ust .alt { font-size: 12px; color: #4A4756; }
 button { cursor: default; }
-button span[aria-hidden] { display: none; }
+button span[aria-hidden], .r-tek { display: none !important; }
 li, .r-satir, .r-kart, button { break-inside: avoid; page-break-inside: avoid; }
 a { color: #C2410C; }
 </style></head><body><div class="ust"><div class="logo">PANORMOS <b>MEDYA</b></div><h1>${kacis(baslik)}</h1><div class="alt">${kacis(alt)}</div></div>${kagitRenkleri(icerik)}</body></html>`;
@@ -49,19 +49,38 @@ function Bolum({ baslik, children }) {
     <h2 style={{ margin: "0 0 10px", fontSize: 16, fontWeight: 800, color: T.textPrimary }}>{baslik}</h2>{children}
   </section>;
 }
+const cikisZamani = () => `Çıktı alınma: ${new Date().toLocaleString("tr-TR", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}`;
+const dosyaAdi = (x) => String(x).replace(/[ğĞ]/g, "g").replace(/[üÜ]/g, "u").replace(/[şŞ]/g, "s").replace(/[ıİ]/g, "i").replace(/[öÖ]/g, "o").replace(/[çÇ]/g, "c").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
+const kucukDugme = { background: "none", border: `1px solid ${T.border}`, borderRadius: 8, padding: "4px 9px", fontSize: 11.5, fontWeight: 700, color: T.textSecondary, cursor: "pointer", fontFamily: "inherit" };
 const Satir = ({ children }) => <div className="r-satir" style={{ borderTop: `1px solid ${T.border}`, padding: "9px 0", fontSize: 13.5, lineHeight: 1.5, color: T.textSecondary, overflowWrap: "anywhere" }}>{children}</div>;
 const Yok = ({ children }) => <div style={{ fontSize: 13.5, color: T.textMuted }}>{children}</div>;
 const Kalin = ({ children, renk }) => <b style={{ color: renk || T.textPrimary }}>{children}</b>;
 // Açılır satır: müşteri adı ve özeti görünür, tıklayınca ayrıntı açılır
-function Acilir({ baslik, sag, children, acikBasla = false }) {
+// cikti verilirse satırın yanında yalnızca o satırı yazdıran / PDF yapan düğmeler çıkar: { baslik, dosya }
+function Acilir({ baslik, sag, children, acikBasla = false, cikti }) {
   const [acikDurum, setAcik] = useState(acikBasla);
-  const hepsi = useContext(HepsiAcik), acik = acikDurum || hepsi;
+  const [tek, setTek] = useState(null);
+  const kutu = useRef(null);
+  const hepsi = useContext(HepsiAcik), acik = acikDurum || hepsi || !!tek;
+  useEffect(() => {
+    if (!tek) return;
+    const tur = tek; setTek(null);
+    if (!kutu.current) return;
+    const html = raporBelgesi(kutu.current.innerHTML, cikti.baslik, cikisZamani());
+    if (tur === "pdf") downloadPdfFromHTML(html, dosyaAdi(cikti.dosya)); else openPrintWindow(html);
+  }, [tek]); // eslint-disable-line react-hooks/exhaustive-deps
   return <div style={{ borderTop: `1px solid ${T.border}` }}>
-    <button type="button" aria-expanded={acik} onClick={() => setAcik(!acikDurum)} style={{ width: "100%", display: "flex", gap: 10, alignItems: "center", background: "none", border: "none", padding: "12px 0", cursor: "pointer", textAlign: "left", fontFamily: "inherit", color: T.textPrimary }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+    <button type="button" aria-expanded={acik} onClick={() => setAcik(!acikDurum)} style={{ flex: 1, minWidth: 0, display: "flex", gap: 10, alignItems: "center", background: "none", border: "none", padding: "12px 0", cursor: "pointer", textAlign: "left", fontFamily: "inherit", color: T.textPrimary }}>
       <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 700 }}>{baslik}</span><span style={{ fontSize: 12.5, color: T.textSecondary, textAlign: "right" }}>{sag}</span>
       <span aria-hidden="true" style={{ color: T.textMuted, fontSize: 17, transform: acik ? "rotate(90deg)" : "none" }}>›</span>
     </button>
-    {acik && <div style={{ paddingBottom: 10 }}>{children}</div>}
+    {cikti && <span className="r-tek" style={{ display: "flex", gap: 6 }}>
+      <button type="button" style={kucukDugme} title={`${cikti.baslik}: yazdır`} onClick={() => setTek("yazdir")}>Yazdır</button>
+      <button type="button" style={kucukDugme} title={`${cikti.baslik}: PDF indir`} onClick={() => setTek("pdf")}>PDF</button>
+    </span>}
+    </div>
+    {acik && <HepsiAcik.Provider value={hepsi || !!tek}><div ref={kutu} style={{ paddingBottom: 10 }}>{children}</div></HepsiAcik.Provider>}
   </div>;
 }
 
@@ -86,7 +105,7 @@ function Gunluk({ v }) {
       {v.insanlar.map(k => <Satir key={k.ad}><Kalin>{k.ad}</Kalin>{k.isler.map((x, i) => <div key={i}>{x}</div>)}</Satir>)}
     </Bolum>
     <Bolum baslik="Müdürün iş dağıtımı">
-      {dep.length ? dep.map(([d, l]) => <Acilir key={d} baslik={d} sag={`${l.length} iş${l.some(x => x.acil) ? ", acil var" : ""}`} acikBasla={l.some(x => x.acil)}>
+      {dep.length ? dep.map(([d, l]) => <Acilir key={d} baslik={d} cikti={{ baslik: `${d}: ${gunAdi(v.bugun)} iş dağıtımı`, dosya: `${d}-is-dagitimi-${v.bugun}` }} sag={`${l.length} iş${l.some(x => x.acil) ? ", acil var" : ""}`} acikBasla={l.some(x => x.acil)}>
         {[...l].sort((a, b) => b.acil - a.acil).map((x, i) => <div key={i} style={{ fontSize: 13.5, lineHeight: 1.5, color: T.textSecondary, padding: "4px 0" }}>{x.acil && <Kalin renk={T.redText}>Acil: </Kalin>}{x.is}</div>)}
       </Acilir>) : <Yok>Bugün dağıtılacak açık iş bulunmadı.</Yok>}
     </Bolum>
@@ -100,7 +119,7 @@ function Gunluk({ v }) {
     <Bolum baslik={`Dün müşterilerde ne oldu: ${gunAdi(v.dun)}`}>
       {v.yapilamayan.map((p, i) => <Satir key={i}><Kalin renk={T.redText}>Paylaşılamadı:</Kalin> {p.musteri}, {p.zaman} {p.tur}. {p.hata}</Satir>)}
       {v.dunCekim.map((c, i) => <Satir key={"d" + i}>Çekim {cekim(c)} · {c.bitti ? "Yapıldı" : <Kalin renk={T.redText}>Yapıldı diye işaretlenmemiş</Kalin>}</Satir>)}
-      {hareketli.map(r => <Acilir key={r.id} baslik={r.musteri} sag={<>{r.paylasimlar.length} paylaşım{r.hikaye ? `, ${r.hikaye} hikâye` : ""} · takipçi <span style={{ color: farkRenk(r.takipciFark), fontWeight: 700 }}>{fark(r.takipciFark)}</span></>}>
+      {hareketli.map(r => <Acilir key={r.id} baslik={r.musteri} cikti={{ baslik: `${r.musteri}: ${gunAdi(v.dun)}`, dosya: `${r.musteri}-${v.dun}` }} sag={<>{r.paylasimlar.length} paylaşım{r.hikaye ? `, ${r.hikaye} hikâye` : ""} · takipçi <span style={{ color: farkRenk(r.takipciFark), fontWeight: 700 }}>{fark(r.takipciFark)}</span></>}>
         {r.takipci !== null && <div style={{ fontSize: 13, color: T.textSecondary }}>Toplam {say(r.takipci)} takipçi{r.takipciHafta && `, son ${r.takipciHafta.gun} günde ${fark(r.takipciHafta.fark)}`}</div>}
         {r.paylasimlar.map((p, i) => <div key={i} style={{ fontSize: 13.5, lineHeight: 1.5, color: T.textSecondary, paddingTop: 8 }}><Kalin>{p.saat} {p.tur}</Kalin>{p.hesap && ` @${p.hesap}`}: {say(p.izlenme)} izlenme, {say(p.begeni)} beğeni, {say(p.yorum)} yorum, {say(p.kaydetme)} kaydetme, {say(p.gonderme)} gönderme{p.aciklama && <div style={{ color: T.textMuted }}>{p.aciklama}</div>}{guvenli(p.baglanti) && <a href={p.baglanti} target="_blank" rel="noopener noreferrer" style={{ color: T.amberText, fontWeight: 700 }}>Instagram'da aç</a>}</div>)}
         {r.hatalar.map((h, i) => <div key={i} style={{ fontSize: 13, color: T.redText, paddingTop: 6 }}>{h}</div>)}
@@ -118,7 +137,7 @@ function Gunluk({ v }) {
 const ONEM = { yuksek: ["Önemli", "redText"], orta: ["Orta", "amberText"], dusuk: ["Küçük", "textMuted"] };
 function HesapSorunlari({ r }) {
   const v = r.veri, y = r.yorum, toplam = v.hesaplar.reduce((s, h) => s + (h.bulgular || []).length, 0), agir = v.hesaplar.reduce((s, h) => s + (h.bulgular || []).filter(b => b.onem === "yuksek").length, 0);
-  return <Acilir baslik={v.musteri} sag={!v.bagli ? "Instagram bağlı değil" : v.hesaplar.every(h => h.hata) ? "Okunamadı" : toplam ? <>{toplam} sorun{agir > 0 && <span style={{ color: T.redText, fontWeight: 700 }}>, {agir} önemli</span>}</> : "Sorun bulunmadı"}>
+  return <Acilir baslik={v.musteri} cikti={{ baslik: `${v.musteri}: hesap sorunları`, dosya: `Hesap-Sorunlari-${v.musteri}` }} sag={!v.bagli ? "Instagram bağlı değil" : v.hesaplar.every(h => h.hata) ? "Okunamadı" : toplam ? <>{toplam} sorun{agir > 0 && <span style={{ color: T.redText, fontWeight: 700 }}>, {agir} önemli</span>}</> : "Sorun bulunmadı"}>
     {!v.bagli && <Yok>Bu müşterinin Instagram hesabı panele bağlanınca taranabilir.</Yok>}
     {y && <div style={{ background: T.bgInput, border: `1px solid ${T.border}`, borderRadius: 12, padding: "12px 14px", marginBottom: 12, fontSize: 13.5, lineHeight: 1.6, color: T.textSecondary }}>
       <div style={{ color: T.textPrimary, fontWeight: 700 }}>{y.ozet}</div>
@@ -139,7 +158,7 @@ function HesapSorunlari({ r }) {
 // Departman raporu: ekip yazar (tur = 'departman'). Yapı: { departman, calisan, baslik, ozet, bolumler: [{ baslik, maddeler: [{ metin, kaynak }] }], yapilacak: [], eksik: [] }
 function DepartmanRaporu({ r }) {
   const v = r.veri;
-  return <Acilir baslik={v.baslik} sag={gunAdi(r.gun, true)}>
+  return <Acilir baslik={v.baslik} cikti={{ baslik: `${v.departman}: ${v.baslik}`, dosya: `${v.departman}-${r.gun}` }} sag={gunAdi(r.gun, true)}>
     <div style={{ fontSize: 13.5, lineHeight: 1.6, color: T.textSecondary }}>
       {v.calisan && <div style={{ fontSize: 12.5, color: T.textMuted }}>Hazırlayan: {v.calisan}</div>}
       {v.ozet && <div style={{ color: T.textPrimary, fontWeight: 700, margin: "4px 0 8px" }}>{v.ozet}</div>}
