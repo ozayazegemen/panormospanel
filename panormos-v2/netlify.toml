@@ -45,6 +45,18 @@
   force = true
 
 [[redirects]]
+  from = "/bandirma-sosyal-medya-ajansi/"
+  to = "/bandirma-sosyal-medya-ajansi/index.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/bandirma-reklam-ajansi/"
+  to = "/bandirma-reklam-ajansi/index.html"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/portfolyo/"
   to = "/portfolyo/index.html"
   status = 200

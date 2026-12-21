@@ -8,8 +8,8 @@ import { supabase } from "./supabaseClient";
 const ROTATOR = ["KONUŞTURURUZ", "BÜYÜTÜRÜZ", "PARLATIRIZ", "ÖNE ÇIKARIRIZ"];
 
 const HIZMETLER = [
-  { renk: "pembe", no: "01", baslik: "Sosyal Medya", metin: "Instagram, Facebook ve YouTube hesaplarını baştan sona yönetiyoruz. Düzenli paylaşım, story ve reels ile takipçini müşteriye dönüştürüyoruz.", etiket: ["Hesap yönetimi", "İçerik takvimi", "Reels & story", "Topluluk yönetimi"] },
-  { renk: "mavi", no: "02", baslik: "Reklam & SEO", metin: "Meta reklamlarını doğru kitleye, doğru bütçeyle kurup yönetiyoruz. Google'da bulunman için SEO ve Google İşletme çalışması yapıyoruz.", etiket: ["Meta reklam", "Hedef kitle", "Google İşletme", "SEO"] },
+  { renk: "pembe", no: "01", sayfa: "/bandirma-sosyal-medya-ajansi", baslik: "Sosyal Medya", metin: "Instagram, Facebook ve YouTube hesaplarını baştan sona yönetiyoruz. Düzenli paylaşım, story ve reels ile takipçini müşteriye dönüştürüyoruz.", etiket: ["Hesap yönetimi", "İçerik takvimi", "Reels & story", "Topluluk yönetimi"] },
+  { renk: "mavi", no: "02", sayfa: "/bandirma-reklam-ajansi", baslik: "Reklam & SEO", metin: "Meta reklamlarını doğru kitleye, doğru bütçeyle kurup yönetiyoruz. Google'da bulunman için SEO ve Google İşletme çalışması yapıyoruz.", etiket: ["Meta reklam", "Hedef kitle", "Google İşletme", "SEO"] },
   { renk: "turuncu", no: "03", baslik: "Prodüksiyon", metin: "Çekim ekibimiz işletmene gelir. Tanıtım filmi, ürün ve menü çekimi, mekân fotoğrafı ve havadan drone görüntüsü üretiyoruz.", etiket: ["Tanıtım filmi", "Ürün çekimi", "Menü & mekân", "Drone"] },
   { renk: "sari", no: "04", baslik: "Tasarım", metin: "Sosyal medya görsellerinden logoya, kurumsal kimlikten katalog ve afişe kadar markanı akılda bırakan tasarımlar hazırlıyoruz.", etiket: ["Grafik tasarım", "Logo", "Kurumsal kimlik", "Metin yazarlığı"] },
   { renk: "mor", no: "05", baslik: "Web & Yazılım", metin: "Telefonda kusursuz açılan kurumsal web siteleri, yönetim panelleri ve işine özel yazılımlar geliştiriyoruz.", etiket: ["Kurumsal site", "Yönetim paneli", "Özel yazılım", "Google'da görünürlük"] },
@@ -456,6 +456,7 @@ export default function Site({ onEnter }) {
                 <h3>{h.baslik}</h3>
                 <p>{h.metin}</p>
                 <div className="cipler">{h.etiket.map((e) => <span key={e}>{e}</span>)}</div>
+                {h.sayfa && <a href={h.sayfa} className="h-detay">Ayrıntılar →</a>}
               </article>
             ))}
           </div>
@@ -1072,6 +1073,141 @@ export function QrMenuSayfasi() {
   );
 }
 
+
+// Hizmet sayfaları: /bandirma-sosyal-medya-ajansi ve /bandirma-reklam-ajansi (metni Egemen 21.12.2026'da onayladı)
+// scripts/hazir-sayfalar.cjs de bu listeyi okuyup Google için hazır sayfa üretir
+const HIZMET_SAYFALARI = [
+  {
+    slug: "bandirma-sosyal-medya-ajansi",
+    ad: "Sosyal Medya",
+    baslik: "Bandırma Sosyal Medya Ajansı | Panormos Medya",
+    aciklama: "Bandırma ve Erdek'teki işletmelerin Instagram, Facebook ve YouTube hesaplarını yönetiyoruz: içerik takvimi, reels, story, çekim ve aylık rapor.",
+    ust: ["SOSYAL MEDYANI", "BİZ YÖNETELİM."],
+    h1: "Bandırma sosyal medya ajansı",
+    giris: "Instagram, Facebook ve YouTube hesabınızı baştan sona yönetiyoruz. Ne paylaşılacağını planlıyor, çekiyor, tasarlıyor, yazıyor ve yayınlıyoruz. Siz işinize bakarken hesabınız her hafta düzenli olarak görünür olur.",
+    neler: [
+      ["Hesap yönetimi", "Profil düzeni, öne çıkanlar, biyografi ve bağlantılar."],
+      ["İçerik takvimi", "Aylık paylaşım planı; post, reels ve story adetleri anlaşmayla belli."],
+      ["Çekim", "Ekibimiz işletmenize gelir. Ürün, menü, mekân ve ekip çekimi; gerektiğinde drone."],
+      ["Tasarım ve metin", "Paylaşım görselleri, kapaklar ve açıklamalar markanızın diliyle."],
+      ["Topluluk yönetimi", "Yorum ve mesajlara verilecek cevapların takibi."],
+      ["Aylık rapor", "Hangi paylaşım izlendi, hangisi kaydedildi, takipçi nasıl değişti."],
+    ],
+    adimlar: [
+      ["Tanışırız", "İşletmenizi, müşterinizi ve rakiplerinizi dinler, hesabınızı inceleriz."],
+      ["Planlarız", "Aylık içerik takvimini ve çekim günlerini çıkarırız."],
+      ["Üretiriz", "Çeker, tasarlar, yazar, yayınlarız."],
+      ["Ölçeriz", "Ay sonunda sonuçlara bakar, işe yarayana göre bir sonraki ayı kurarız."],
+    ],
+    kimler: "Bandırma ve Erdek'te kafe, restoran, beach, gıda üreticisi, emlak ve inşaat firmalarının hesaplarını yönetiyoruz.",
+    sss: [
+      ["Ayda kaç paylaşım yapılıyor?", "Paketinize göre değişir; post, reels ve story adetleri anlaşmada yazılıdır ve her ay takip edilir."],
+      ["Çekime siz mi geliyorsunuz?", "Evet, çekim ekibimiz işletmenize gelir."],
+      ["Paylaşımları önceden görebilir miyim?", "Evet, plan yayından önce size gösterilir."],
+      ["Reklam da yapıyor musunuz?", "Evet. Ayrıntısı Bandırma Reklam Ajansı sayfasında."],
+      ["Sadece Bandırma'da mı çalışıyorsunuz?", "Merkezimiz Bandırma. Erdek ve Balıkesir'deki işletmelerle de çalışıyoruz."],
+    ],
+    diger: ["/bandirma-reklam-ajansi", "Bandırma Reklam Ajansı"],
+    wa: "Merhaba, sosyal medya yönetimi hakkında bilgi almak istiyorum.",
+  },
+  {
+    slug: "bandirma-reklam-ajansi",
+    ad: "Reklam",
+    baslik: "Bandırma Reklam Ajansı | Panormos Medya",
+    aciklama: "Bandırma ve Erdek'teki işletmeler için Instagram ve Facebook (Meta) reklamı, hedef kitle, Google İşletme Profili ve SEO çalışması.",
+    ust: ["REKLAMINI", "DOĞRU KİŞİYE."],
+    h1: "Bandırma reklam ajansı",
+    giris: "Instagram ve Facebook reklamlarınızı, ürününüzü gerçekten alabilecek kişilere, belirlediğiniz bütçeyle kuruyor ve yönetiyoruz. Google'da aranınca bulunmanız için Google İşletme Profili ve site çalışması da yapıyoruz.",
+    neler: [
+      ["Meta reklamı", "Instagram ve Facebook'ta video, görsel ve kaydırmalı reklam."],
+      ["Hedef kitle", "Mahalle, ilçe, yaş ve ilgi alanına göre kimin göreceğini belirleriz. Örneğin yalnızca Bandırma merkez mahalleleri."],
+      ["Bütçe ve süre", "Günlük bütçeyi ve bitiş saatini siz onaylarsınız; onaysız harcama yapılmaz."],
+      ["Reklam görseli ve videosu", "Reklama uygun kısa video ve tasarımı biz hazırlarız."],
+      ["Google İşletme ve SEO", "Haritada ve aramada çıkmanız için profil düzeni ve site düzeltmeleri."],
+      ["Sonuç raporu", "Kaç kişiye ulaştı, kaç kez izlendi, kaç kişi mesaj attı ya da aradı."],
+    ],
+    adimlar: [
+      ["Hedefi belirleriz", "Mesaj mı, arama mı, mağaza ziyareti mi, sipariş mi?"],
+      ["Kitleyi ve bütçeyi kurarız", "Kime, nerede, ne kadar süre gösterileceğini birlikte netleştiririz."],
+      ["Reklamı yayınlarız", "Görsel ya da video hazırlanır, onayınızla yayına girer."],
+      ["İzleriz", "Reklam sürerken sonuçlara bakar, gerekirse kitleyi düzeltiriz."],
+    ],
+    kimler: "Bandırma ve Erdek'te kafe, pastane, beach, emlak ve inşaat firmalarının reklamlarını kuruyor ve yönetiyoruz.",
+    sss: [
+      ["Reklama ne kadar bütçe ayırmalıyım?", "Hedefinize ve süreye göre değişir. Bütçeyi birlikte belirleriz, siz onaylamadan harcama başlamaz."],
+      ["Sadece Bandırma'daki kişilere gösterebilir misiniz?", "Evet, ilçe ve mahalle düzeyinde seçilebilir."],
+      ["Google'da çıkmak için ne gerekiyor?", "Önce Google İşletme Profili. Adres, telefon ve saatler her yerde aynı olmalı."],
+      ["Sosyal medya yönetimi de yapıyor musunuz?", "Evet. Ayrıntısı Bandırma Sosyal Medya Ajansı sayfasında."],
+    ],
+    diger: ["/bandirma-sosyal-medya-ajansi", "Bandırma Sosyal Medya Ajansı"],
+    wa: "Merhaba, reklam hakkında bilgi almak istiyorum.",
+  },
+];
+
+export const HIZMET_YOLLARI = HIZMET_SAYFALARI.map((h) => "/" + h.slug);
+export function HizmetSayfasi({ slug }) {
+  const h = HIZMET_SAYFALARI.find((x) => x.slug === slug) || HIZMET_SAYFALARI[0];
+  const girisYap = () => { window.location.href = "/#giris"; };
+  const waAdres = "https://wa.me/905364716012?text=" + encodeURIComponent(h.wa);
+  useEffect(() => {
+    const html = document.documentElement, body = document.body, root = document.getElementById("root");
+    html.style.height = "auto"; html.style.overflow = "auto";
+    body.style.height = "auto"; body.style.overflow = "auto"; body.style.position = "static";
+    if (root) { root.style.height = "auto"; root.style.overflow = "visible"; }
+    document.title = h.baslik;
+    const m = document.querySelector('meta[name="description"]'); const eski = m?.content;
+    if (m) m.content = h.aciklama;
+    return () => { if (m && eski) m.content = eski; };
+  }, [h]);
+  return (
+    <div className="pm-site">
+      <style>{SITE_CSS + BLOG_SAYFA_CSS + QR_SAYFA_CSS}</style>
+      <SiteUst onEnter={girisYap} onek="/" />
+      <header className="blog-ust krem">
+        <div className="kap">
+          <div className="no">{h.h1}</div>
+          <h1 className="dev koyu-yazi" aria-label={h.h1}><span className="dolu">{h.ust[0]}</span><span className="cizgi">{h.ust[1]}</span></h1>
+          <p className="blog-giris">{h.giris}</p>
+          <div className="ilet-dugmeler qrs-dugmeler">
+            <a href="/#lp-iletisim" className="dugme pembe buyuk">Teklif al →</a>
+            <a href={waAdres} target="_blank" rel="noopener" className="dugme koyu buyuk">{wa} WhatsApp'tan yaz</a>
+          </div>
+        </div>
+      </header>
+      <section className="bolum koyu">
+        <div className="kap">
+          <div className="no">Neler yapıyoruz?</div>
+          <div className="qrs-ozellikler">{h.neler.map(([b, m]) => <div key={b}><h3>{b}</h3><p>{m}</p></div>)}</div>
+        </div>
+      </section>
+      <section className="bolum krem">
+        <div className="kap">
+          <div className="no">Nasıl çalışıyoruz?</div>
+          <div className="qrs-adimlar">{h.adimlar.map(([b, m], i) => <div key={b}><span>0{i + 1}</span><h3>{b}</h3><p>{m}</p></div>)}</div>
+          <p className="qrs-alt" style={{ marginTop: 32 }}>{h.kimler} <a href="/portfolyo" style={{ textDecoration: "underline" }}>Yaptığımız işleri görün →</a></p>
+        </div>
+      </section>
+      <section className="bolum beyaz">
+        <div className="kap dar">
+          <div className="no">Sık sorulanlar</div>
+          <div className="qrs-sss">{h.sss.map(([s, c]) => <details key={s}><summary>{s}</summary><p>{c}{c.includes(h.diger[1]) && <> <a href={h.diger[0]} style={{ textDecoration: "underline" }}>Sayfaya git →</a></>}</p></details>)}</div>
+          <div className="yazi-cta">
+            <h3>Bandırma'da birlikte çalışalım</h3>
+            <p>İşletmenizi anlatın, size uygun planı ve teklifi hazırlayalım.</p>
+            <div className="ilet-dugmeler">
+              <a href={waAdres} target="_blank" rel="noopener" className="dugme beyaz-d buyuk">{wa} WhatsApp</a>
+              <a href="/#lp-iletisim" className="dugme koyu buyuk">İletişim bilgileri →</a>
+            </div>
+            <p style={{ marginTop: 14, fontSize: 14 }}>Paşakent Mahallesi, Şehit Şener Köksal Caddesi No: 6/A, Pervin Sitesi, Bandırma / Balıkesir</p>
+          </div>
+        </div>
+      </section>
+      <SiteAlt onEnter={girisYap} onek="/" />
+      <a href={waAdres} target="_blank" rel="noopener" className="wa-sabit" aria-label="WhatsApp'tan yaz">{wa}</a>
+    </div>
+  );
+}
+
 const QR_SAYFA_CSS = `
 .pm-site .qrs-dugmeler{margin-top:30px}
 .pm-site .qrs-ust-izgara{display:grid;grid-template-columns:1.05fr .95fr;gap:48px;align-items:center}
@@ -1309,6 +1445,7 @@ const SITE_CSS = `
 .pm-site .hizmet.yesil{background:var(--yesil);color:var(--murekkep)}
 .pm-site .h-no{position:absolute;top:10px;right:18px;font-family:'Unbounded',sans-serif;font-weight:900;font-size:78px;line-height:1;color:transparent;-webkit-text-stroke:2px currentColor;opacity:.45}
 .pm-site .hizmet h3{font-family:'Unbounded',sans-serif;font-weight:800;font-size:26px;line-height:1.1;margin:44px 0 14px;transform:skewX(-6deg);transform-origin:left}
+.pm-site .hizmet .h-detay{display:inline-block;margin-top:18px;font-weight:800;font-size:14px;text-decoration:underline;text-underline-offset:4px}
 .pm-site .hizmet p{font-size:15.5px;font-weight:600;opacity:.92;margin-bottom:22px}
 .pm-site .cipler{display:flex;flex-wrap:wrap;gap:7px}
 .pm-site .cipler span{font-size:12.5px;font-weight:800;padding:6px 12px;border-radius:100px;background:rgba(255,255,255,.22);border:1.5px solid currentColor}

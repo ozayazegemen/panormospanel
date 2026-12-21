@@ -1,4 +1,4 @@
-import Site, { BlogSayfasi, QrMenuSayfasi, PortfolyoSayfasi } from "./Site.jsx";
+import Site, { BlogSayfasi, QrMenuSayfasi, PortfolyoSayfasi, HizmetSayfasi, HIZMET_YOLLARI } from "./Site.jsx";
 import PortfolyoPage from "./Portfolyo.jsx";
 import QrMenu from "./QrMenu.jsx";
 import QrMenuPage from "./QrMenuPanel.jsx";
@@ -15271,7 +15271,7 @@ export default function App() {
 
   useEffect(() => {
     // Herkese açık sayfalarda (QR menü, blog) adrese panel sayfası eklenmesin
-    if (/^\/(m|k|blog|portfolyo|qr-menu|vet-giris|vet-panel)(\/|$)/.test(window.location.pathname)) return;
+    if (/^\/(m|k|blog|portfolyo|qr-menu|vet-giris|vet-panel|bandirma-sosyal-medya-ajansi|bandirma-reklam-ajansi)(\/|$)/.test(window.location.pathname)) return;
     localStorage.setItem('currentPage', page);
     if (window.location.hash.replace('#', '') !== page) {
       window.location.hash = page;
@@ -15483,6 +15483,7 @@ export default function App() {
   if (/^\/blog(\/|$)/.test(window.location.pathname)) return <BlogSayfasi Icerik={BlogIcerik} />;
   if (/^\/qr-menu\/?$/.test(window.location.pathname)) return <QrMenuSayfasi />;
   if (/^\/portfolyo\/?$/.test(window.location.pathname)) return <PortfolyoSayfasi />;
+  { const hy = window.location.pathname.replace(/\/+$/, ""); if (HIZMET_YOLLARI.includes(hy)) return <HizmetSayfasi slug={hy.slice(1)} />; }
   if (authLoading) return <div style={{display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",background:T.bg,color:T.textMuted}}>Yükleniyor...</div>;
   if (!session) {
     if (showLogin) return <Login onLogin={() => {}} />;

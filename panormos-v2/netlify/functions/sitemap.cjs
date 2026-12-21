@@ -6,7 +6,7 @@ const SITE = "https://panormosmedya.com";
 const ORNEK_MENULER = new Set(["ornek-restoran", "restoran", "cafe", "burger", "lokanta", "bar"]);
 
 exports.handler = async () => {
-  const adresler = [{ loc: SITE + "/" }, { loc: SITE + "/qr-menu" }, { loc: SITE + "/blog" }, { loc: SITE + "/portfolyo" }];
+  const adresler = [{ loc: SITE + "/" }, { loc: SITE + "/qr-menu" }, { loc: SITE + "/blog" }, { loc: SITE + "/portfolyo" }, { loc: SITE + "/bandirma-sosyal-medya-ajansi" }, { loc: SITE + "/bandirma-reklam-ajansi" }];
   try {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/blog_yazilari?yayinda=eq.true&select=slug,guncellenme&order=yayin_tarihi.desc`, {
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },

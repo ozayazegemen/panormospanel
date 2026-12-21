@@ -145,6 +145,26 @@ ${altBilgi}`,
 ${altBilgi}`,
   }));
 
+  // Hizmet sayfaları (Bandırma sosyal medya ajansı, Bandırma reklam ajansı)
+  for (const h of listeOku(site, "HIZMET_SAYFALARI")) {
+    dene(h.slug, () => sayfaYaz(sablon, {
+      yol: `/${h.slug}`,
+      baslik: h.baslik,
+      aciklama: h.aciklama,
+      resim: `${SITE}/isler/qr-menu.jpg`,
+      veri: [
+        { "@context": "https://schema.org", "@type": "Service", name: h.h1, serviceType: h.ad, provider: { "@id": `${SITE}/#isletme`, name: "Panormos Medya" }, areaServed: [{ "@type": "City", name: "Bandırma" }, { "@type": "City", name: "Erdek" }], url: `${SITE}/${h.slug}`, description: h.aciklama },
+        { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: h.sss.map(([q, c]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: c } })) },
+        { "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: "Panormos Medya", item: `${SITE}/` }, { "@type": "ListItem", position: 2, name: h.h1, item: `${SITE}/${h.slug}` }] },
+      ],
+      govde: `<header><h1>${kac(h.h1)}: ${kac(h.ust.join(" ").toLocaleLowerCase("tr-TR"))}</h1><p>${kac(h.giris)}</p></header>
+<section><h2>Neler yapıyoruz?</h2>${h.neler.map(([b, m]) => `<h3>${kac(b)}</h3><p>${kac(m)}</p>`).join("")}</section>
+<section><h2>Nasıl çalışıyoruz?</h2><ol>${h.adimlar.map(([b, m]) => `<li><strong>${kac(b)}</strong>: ${kac(m)}</li>`).join("")}</ol><p>${kac(h.kimler)} <a href="/portfolyo">Yaptığımız işler</a></p></section>
+<section><h2>Sık sorulanlar</h2>${h.sss.map(([q, c]) => `<h3>${kac(q)}</h3><p>${kac(c)}</p>`).join("")}<p><a href="${kac(h.diger[0])}">${kac(h.diger[1])}</a></p></section>
+${altBilgi}`,
+    }));
+  }
+
   // Portfolyo: panelden eklenen yayındaki işler + ana sayfadaki web ve yazılım işleri
   const pfIsler = await supabaseOku("portfolyo?yayinda=eq.true&select=id,baslik,musteri,kategori,aciklama,kapak&order=sira.asc").catch(() => []);
   dene("portfolyo", () => sayfaYaz(sablon, {
