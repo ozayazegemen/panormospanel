@@ -3,7 +3,7 @@
 const KEY = "panormos_theme";
 
 // Renkler panormosmedya.com ile aynı aileden: mürekkep siyahı, krem, turuncu, pembe, elektrik mavisi, sarı, mor.
-const DARK = {
+export const DARK = {
   bg: "#0E0E14", bgCard: "#17171F", bgCardHover: "#1D1D27", bgSurface: "#22222D", bgInput: "#121219",
   border: "#2A2A37", borderLight: "#3A3A4A", cardBorder: "#34343F",
   indigo: "#2D5BFF", indigoDim: "rgba(45,91,255,0.16)", indigoGlow: "rgba(45,91,255,0.35)", indigoText: "#93A9FF",
@@ -18,7 +18,7 @@ const DARK = {
   placeholder: "#5F5C6E", scrollThumb: "#2E2E3B", scrollThumbHover: "#45455A",
 };
 
-const LIGHT = {
+export const LIGHT = {
   bg: "#FFF6EA", bgCard: "#FFFFFF", bgCardHover: "#FFFCF7", bgSurface: "#FBEEDD", bgInput: "#FFFDF9",
   border: "#EADDCB", borderLight: "#D8C7B0", cardBorder: "#0E0E14",
   indigo: "#2D5BFF", indigoDim: "#E3E9FF", indigoGlow: "rgba(45,91,255,0.14)", indigoText: "#1F45D6",

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { supabase } from "./supabaseClient";
-import { T } from "./theme";
-import { Btn, Select, StatCard, swalAlert, panelFetch } from "./App.jsx";
+import { T, THEME, DARK, LIGHT } from "./theme";
+import { Btn, Select, StatCard, swalAlert, panelFetch, downloadPdfFromHTML, openPrintWindow } from "./App.jsx";
 
 // Panel → Raporlar: her sabah 09:00'da hazırlanan günlük rapor (dün + bugünün planı) ve müşteri hesap taraması.
 // Veriyi sunucu yazar (netlify/lib/rapor.cjs), yalnızca yönetici okur. Tablo: supabase/ekip-kurulum-2.sql
@@ -12,19 +12,52 @@ const farkRenk = (n) => n > 0 ? T.greenText : n < 0 ? T.redText : T.textSecondar
 const gunAdi = (g, kisa) => { const [y, a, d] = g.split("-").map(Number); return new Date(y, a - 1, d).toLocaleDateString("tr-TR", kisa ? { day: "numeric", month: "long", weekday: "short" } : { day: "numeric", month: "long", weekday: "long" }); };
 const guvenli = (u) => /^https:\/\//.test(u || "") ? u : null;
 
+// Yazdır / PDF: çıktı alınırken bütün açılır satırlar açık çizilir, ekrandaki koyu renkler kâğıda uygun açık renklere çevrilir
+const HepsiAcik = createContext(false);
+const kacis = (x) => String(x).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+function kagitRenkleri(html) {
+  const kaynak = THEME === "light" ? LIGHT : DARK;
+  const hedef = { ...LIGHT, bgCard: "#FFFFFF", bgInput: "#F6F6F8", bgSurface: "#F6F6F8", cardBorder: "#DCDCE2", border: "#E6E6EA", borderLight: "#DCDCE2" };
+  const s = document.createElement("span").style;
+  const norm = (c) => { s.color = ""; s.color = c; return s.color; };
+  for (const k of Object.keys(kaynak)) {
+    if (k === "shadow" || !hedef[k]) continue;
+    const a = norm(kaynak[k]);
+    if (a && a !== norm(hedef[k])) html = html.split(a).join(hedef[k]);
+  }
+  return html;
+}
+function raporBelgesi(icerik, baslik, alt) {
+  return `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>${kacis(baslik)}</title><style>
+@page { size: A4 portrait; margin: 12mm 0; }
+* { box-sizing: border-box; box-shadow: none !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; padding: 0 30px; background: #fff; color: #0E0E14; font-family: -apple-system, "Segoe UI", Arial, sans-serif; }
+.ust { border-bottom: 3px solid #F25124; padding-bottom: 10px; margin-bottom: 16px; }
+.ust .logo { font-size: 13px; font-weight: 800; letter-spacing: .04em; }
+.ust .logo b { color: #F25124; }
+.ust h1 { margin: 6px 0 2px; font-size: 21px; }
+.ust .alt { font-size: 12px; color: #4A4756; }
+button { cursor: default; }
+button span[aria-hidden] { display: none; }
+li, .r-satir, .r-kart, button { break-inside: avoid; page-break-inside: avoid; }
+a { color: #C2410C; }
+</style></head><body><div class="ust"><div class="logo">PANORMOS <b>MEDYA</b></div><h1>${kacis(baslik)}</h1><div class="alt">${kacis(alt)}</div></div>${kagitRenkleri(icerik)}</body></html>`;
+}
+
 function Bolum({ baslik, children }) {
   return <section style={{ background: T.bgCard, border: `1.5px solid ${T.cardBorder}`, borderRadius: 16, padding: "16px 18px", marginBottom: 14 }}>
     <h2 style={{ margin: "0 0 10px", fontSize: 16, fontWeight: 800, color: T.textPrimary }}>{baslik}</h2>{children}
   </section>;
 }
-const Satir = ({ children }) => <div style={{ borderTop: `1px solid ${T.border}`, padding: "9px 0", fontSize: 13.5, lineHeight: 1.5, color: T.textSecondary, overflowWrap: "anywhere" }}>{children}</div>;
+const Satir = ({ children }) => <div className="r-satir" style={{ borderTop: `1px solid ${T.border}`, padding: "9px 0", fontSize: 13.5, lineHeight: 1.5, color: T.textSecondary, overflowWrap: "anywhere" }}>{children}</div>;
 const Yok = ({ children }) => <div style={{ fontSize: 13.5, color: T.textMuted }}>{children}</div>;
 const Kalin = ({ children, renk }) => <b style={{ color: renk || T.textPrimary }}>{children}</b>;
 // Açılır satır: müşteri adı ve özeti görünür, tıklayınca ayrıntı açılır
 function Acilir({ baslik, sag, children, acikBasla = false }) {
-  const [acik, setAcik] = useState(acikBasla);
+  const [acikDurum, setAcik] = useState(acikBasla);
+  const hepsi = useContext(HepsiAcik), acik = acikDurum || hepsi;
   return <div style={{ borderTop: `1px solid ${T.border}` }}>
-    <button type="button" aria-expanded={acik} onClick={() => setAcik(!acik)} style={{ width: "100%", display: "flex", gap: 10, alignItems: "center", background: "none", border: "none", padding: "12px 0", cursor: "pointer", textAlign: "left", fontFamily: "inherit", color: T.textPrimary }}>
+    <button type="button" aria-expanded={acik} onClick={() => setAcik(!acikDurum)} style={{ width: "100%", display: "flex", gap: 10, alignItems: "center", background: "none", border: "none", padding: "12px 0", cursor: "pointer", textAlign: "left", fontFamily: "inherit", color: T.textPrimary }}>
       <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 700 }}>{baslik}</span><span style={{ fontSize: 12.5, color: T.textSecondary, textAlign: "right" }}>{sag}</span>
       <span aria-hidden="true" style={{ color: T.textMuted, fontSize: 17, transform: acik ? "rotate(90deg)" : "none" }}>›</span>
     </button>
@@ -152,6 +185,18 @@ export default function RaporlarPage() {
     setMesaj(is === "hesap" ? "Hesaplar taranıyor, birkaç dakika sürer. Bitince liste yenilenir." : "Rapor yenileniyor, yarım dakika kadar sürer.");
     [20, 40, 90, 180, 300].forEach(s => setTimeout(yukle, s * 1000)); setTimeout(() => setMesaj(""), (is === "hesap" ? 300 : 40) * 1000);
   };
+  const [cikti, setCikti] = useState(null);
+  const kutu = useRef(null);
+  useEffect(() => {
+    if (!cikti) return;
+    const tur = cikti; setCikti(null);
+    if (!kutu.current) return;
+    const bugun = new Date().toLocaleDateString("sv-SE");
+    const [baslik, dosya] = sekme === "gunluk" ? [`Günlük rapor: ${gun ? gunAdi(gun) : ""}`, `Gunluk-Rapor-${gun || bugun}`] : sekme === "hesap" ? ["Müşteri hesaplarındaki sorunlar", `Hesap-Sorunlari-${bugun}`] : ["Departman raporları", `Departman-Raporlari-${bugun}`];
+    const html = raporBelgesi(kutu.current.innerHTML, baslik, `Çıktı alınma: ${new Date().toLocaleString("tr-TR", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}`);
+    if (tur === "pdf") downloadPdfFromHTML(html, dosya); else openPrintWindow(html);
+  }, [cikti]); // eslint-disable-line react-hooks/exhaustive-deps
+  const icerikVar = sekme === "gunluk" ? !!rapor : sekme === "hesap" ? hesaplar?.length > 0 : departmanlar?.length > 0;
   const saat = (z) => new Date(z).toLocaleString("tr-TR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
   return <div style={{ maxWidth: 960 }}>
     <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 16 }}>
@@ -160,9 +205,14 @@ export default function RaporlarPage() {
       </div>
       {sekme === "gunluk" && gunler?.length > 0 && <div style={{ width: 230 }}><Select value={gun} onChange={e => setGun(e.target.value)}>{gunler.map(d => <option key={d.gun} value={d.gun}>{gunAdi(d.gun)}</option>)}</Select></div>}
       {sekme !== "departman" && <Btn onClick={() => yenidenYap(sekme)}>{sekme === "hesap" ? "Hesapları yeniden tara" : "Bugünün raporunu yenile"}</Btn>}
+      <div style={{ display: "flex", gap: 8, marginLeft: "auto" }}>
+        <Btn disabled={!icerikVar} onClick={() => icerikVar && setCikti("yazdir")} title="Açılır bölümlerin hepsi açık yazdırılır">Yazdır</Btn>
+        <Btn variant="primary" disabled={!icerikVar} onClick={() => icerikVar && setCikti("pdf")} title="Açılır bölümlerin hepsi açık PDF olur">PDF indir</Btn>
+      </div>
     </div>
     {mesaj && <div role="status" style={{ fontSize: 13, color: T.amberText, marginBottom: 12 }}>{mesaj}</div>}
     {hata && <div style={{ fontSize: 13.5, color: T.redText, marginBottom: 12 }}>Raporlar yüklenemedi: {hata}</div>}
+    <HepsiAcik.Provider value={!!cikti}><div ref={kutu}>
     {sekme === "departman" ? departmanlar && (!departmanlar.length ? <Yok>Henüz departman raporu yok.</Yok> : departmanlar.map(([ad, l]) => <Bolum key={ad} baslik={ad}>{l.map(r => <DepartmanRaporu key={r.anahtar} r={r} />)}</Bolum>))
       : sekme === "gunluk" ? gunler && !gunler.length ? <Yok>Henüz rapor yok. Her sabah 09:00'da kendiliğinden hazırlanır.</Yok> : rapor ? <>
       <div style={{ fontSize: 12.5, color: T.textMuted, marginBottom: 12 }}>Hazırlanma: {saat(rapor.guncellendi_at)}</div><Gunluk key={rapor.guncellendi_at} v={rapor.veri} /></> : !hata && <Yok>Yükleniyor…</Yok>
@@ -170,5 +220,6 @@ export default function RaporlarPage() {
         <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 8 }}>Son 90 günün Instagram sayılarından çıkarıldı, en sorunlu hesap üstte. Her pazartesi yenilenir. Reklam verilen paylaşımlar sayıları yükseltmiş olabilir.</div>
         {hesaplar.map(r => <HesapSorunlari key={r.anahtar} r={r} />)}
       </Bolum> : !hata && <Yok>Yükleniyor…</Yok>}
+    </div></HepsiAcik.Provider>
   </div>;
 }
