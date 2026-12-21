@@ -14,6 +14,7 @@ const guvenli = (u) => /^https:\/\//.test(u || "") ? u : null;
 
 // Yazdır / PDF: çıktı alınırken bütün açılır satırlar açık çizilir, ekrandaki koyu renkler kâğıda uygun açık renklere çevrilir
 const HepsiAcik = createContext(false);
+const Secim = createContext(null); // { secili: Set, degistir(dosya) }
 const kacis = (x) => String(x).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 function kagitRenkleri(html) {
   const kaynak = THEME === "light" ? LIGHT : DARK;
@@ -61,7 +62,7 @@ function Acilir({ baslik, sag, children, acikBasla = false, cikti }) {
   const [acikDurum, setAcik] = useState(acikBasla);
   const [tek, setTek] = useState(null);
   const kutu = useRef(null);
-  const hepsi = useContext(HepsiAcik), acik = acikDurum || hepsi || !!tek;
+  const hepsi = useContext(HepsiAcik), acik = acikDurum || hepsi || !!tek, secim = useContext(Secim);
   useEffect(() => {
     if (!tek) return;
     const tur = tek; setTek(null);
@@ -71,6 +72,7 @@ function Acilir({ baslik, sag, children, acikBasla = false, cikti }) {
   }, [tek]); // eslint-disable-line react-hooks/exhaustive-deps
   return <div style={{ borderTop: `1px solid ${T.border}` }}>
     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+    {cikti && secim && <input className="r-tek" type="checkbox" data-sec={cikti.dosya} aria-label={`${cikti.baslik}: seç`} checked={secim.secili.has(cikti.dosya)} onChange={() => secim.degistir(cikti.dosya)} style={{ width: 17, height: 17, accentColor: T.amber, cursor: "pointer", flexShrink: 0 }} />}
     <button type="button" aria-expanded={acik} onClick={() => setAcik(!acikDurum)} style={{ flex: 1, minWidth: 0, display: "flex", gap: 10, alignItems: "center", background: "none", border: "none", padding: "12px 0", cursor: "pointer", textAlign: "left", fontFamily: "inherit", color: T.textPrimary }}>
       <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 700 }}>{baslik}</span><span style={{ fontSize: 12.5, color: T.textSecondary, textAlign: "right" }}>{sag}</span>
       <span aria-hidden="true" style={{ color: T.textMuted, fontSize: 17, transform: acik ? "rotate(90deg)" : "none" }}>›</span>
@@ -207,14 +209,16 @@ export default function RaporlarPage() {
   const [cikti, setCikti] = useState(null);
   const [ayriSurer, setAyriSurer] = useState(false);
   const kutu = useRef(null), klasor = useRef(null);
+  const [secili, setSecili] = useState(() => new Set());
+  useEffect(() => { setSecili(new Set()); }, [sekme, gun]);
+  const secimDegeri = { secili, degistir: (d) => setSecili(o => { const y = new Set(o); if (y.has(d)) y.delete(d); else y.add(d); return y; }) };
+  const kutucuklar = () => kutu.current ? [...kutu.current.querySelectorAll("input[data-sec]")].map(e => e.dataset.sec) : [];
+  const hepsiSecili = () => { const k = kutucuklar(); return k.length > 0 && k.every(d => secili.has(d)); };
   // Her biri ayrı PDF: bir kez klasör seçilir, satırların hepsi o klasöre ayrı dosya olarak yazılır
   const ayriBaslat = async () => {
     if (ayriSurer) return;
+    if (!secili.size) return swalAlert("Önce indirmek istediğiniz raporların yanındaki kutucukları işaretleyin.");
     klasor.current = null;
-    if (window.showDirectoryPicker) {
-      try { klasor.current = await window.showDirectoryPicker({ mode: "readwrite", startIn: "downloads" }); }
-      catch (e) { if (e?.name === "AbortError") return; klasor.current = null; }
-    }
     setCikti("ayri");
   };
   const ayriYaz = async (parcalar) => {
@@ -239,7 +243,7 @@ export default function RaporlarPage() {
     const tur = cikti; setCikti(null);
     if (!kutu.current) return;
     if (tur === "ayri") {
-      const parcalar = [...kutu.current.querySelectorAll("[data-cikti-dosya]")].map(el => ({ html: raporBelgesi(el.innerHTML, el.dataset.ciktiBaslik, cikisZamani()), dosya: dosyaAdi(el.dataset.ciktiDosya) }));
+      const parcalar = [...kutu.current.querySelectorAll("[data-cikti-dosya]")].filter(el => secili.has(el.dataset.ciktiDosya)).map(el => ({ html: raporBelgesi(el.innerHTML, el.dataset.ciktiBaslik, cikisZamani()), dosya: dosyaAdi(el.dataset.ciktiDosya) }));
       if (!parcalar.length) return swalAlert("Bu sekmede ayrı indirilecek rapor yok.");
       ayriYaz(parcalar); return;
     }
@@ -257,15 +261,16 @@ export default function RaporlarPage() {
       </div>
       {sekme === "gunluk" && gunler?.length > 0 && <div style={{ width: 230 }}><Select value={gun} onChange={e => setGun(e.target.value)}>{gunler.map(d => <option key={d.gun} value={d.gun}>{gunAdi(d.gun)}</option>)}</Select></div>}
       {sekme !== "departman" && <Btn onClick={() => yenidenYap(sekme)}>{sekme === "hesap" ? "Hesapları yeniden tara" : "Bugünün raporunu yenile"}</Btn>}
-      <div style={{ display: "flex", gap: 8, marginLeft: "auto" }}>
+      <div style={{ display: "flex", gap: 8, marginLeft: "auto", alignItems: "center" }}>
+        {icerikVar && <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 700, color: T.textSecondary, cursor: "pointer" }}><input type="checkbox" checked={hepsiSecili()} onChange={() => setSecili(hepsiSecili() ? new Set() : new Set(kutucuklar()))} style={{ width: 16, height: 16, accentColor: T.amber }} />Tümünü seç</label>}
         <Btn disabled={!icerikVar} onClick={() => icerikVar && setCikti("yazdir")} title="Açılır bölümlerin hepsi açık yazdırılır">Yazdır</Btn>
         <Btn disabled={!icerikVar} onClick={() => icerikVar && setCikti("pdf")} title="Sekmedeki her şey tek PDF dosyası olur">Tümü tek PDF</Btn>
-        <Btn variant="primary" disabled={!icerikVar || ayriSurer} onClick={() => icerikVar && ayriBaslat()} title="Her müşteri ya da her rapor ayrı PDF dosyası olur; bir kez klasör seçersiniz">{ayriSurer ? "Hazırlanıyor…" : "Her biri ayrı PDF"}</Btn>
+        <Btn variant="primary" disabled={!secili.size || ayriSurer} onClick={ayriBaslat} title="İşaretlenen her rapor ayrı PDF dosyası olarak iner">{ayriSurer ? "Hazırlanıyor…" : `Seçilenleri indir (${secili.size})`}</Btn>
       </div>
     </div>
     {mesaj && <div role="status" style={{ fontSize: 13, color: T.amberText, marginBottom: 12 }}>{mesaj}</div>}
     {hata && <div style={{ fontSize: 13.5, color: T.redText, marginBottom: 12 }}>Raporlar yüklenemedi: {hata}</div>}
-    <HepsiAcik.Provider value={!!cikti}><div ref={kutu}>
+    <Secim.Provider value={secimDegeri}><HepsiAcik.Provider value={!!cikti}><div ref={kutu}>
     {sekme === "departman" ? departmanlar && (!departmanlar.length ? <Yok>Henüz departman raporu yok.</Yok> : departmanlar.map(([ad, l]) => <Bolum key={ad} baslik={ad}>{l.map(r => <DepartmanRaporu key={r.anahtar} r={r} />)}</Bolum>))
       : sekme === "gunluk" ? gunler && !gunler.length ? <Yok>Henüz rapor yok. Her sabah 09:00'da kendiliğinden hazırlanır.</Yok> : rapor ? <>
       <div style={{ fontSize: 12.5, color: T.textMuted, marginBottom: 12 }}>Hazırlanma: {saat(rapor.guncellendi_at)}</div><Gunluk key={rapor.guncellendi_at} v={rapor.veri} /></> : !hata && <Yok>Yükleniyor…</Yok>
@@ -273,6 +278,6 @@ export default function RaporlarPage() {
         <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 8 }}>Son 90 günün Instagram sayılarından çıkarıldı, en sorunlu hesap üstte. Her pazartesi yenilenir. Reklam verilen paylaşımlar sayıları yükseltmiş olabilir.</div>
         {hesaplar.map(r => <HesapSorunlari key={r.anahtar} r={r} />)}
       </Bolum> : !hata && <Yok>Yükleniyor…</Yok>}
-    </div></HepsiAcik.Provider>
+    </div></HepsiAcik.Provider></Secim.Provider>
   </div>;
 }
