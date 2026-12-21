@@ -50,7 +50,7 @@ function Bolum({ baslik, children }) {
   </section>;
 }
 const cikisZamani = () => `Çıktı alınma: ${new Date().toLocaleString("tr-TR", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}`;
-const dosyaAdi = (x) => String(x).replace(/[ğĞ]/g, "g").replace(/[üÜ]/g, "u").replace(/[şŞ]/g, "s").replace(/[ıİ]/g, "i").replace(/[öÖ]/g, "o").replace(/[çÇ]/g, "c").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
+const dosyaAdi = (x) => String(x).replace(/[ğüşıöçĞÜŞİÖÇ]/g, c => ({ ğ: "g", ü: "u", ş: "s", ı: "i", ö: "o", ç: "c", Ğ: "G", Ü: "U", Ş: "S", İ: "I", Ö: "O", Ç: "C" })[c]).replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
 const kucukDugme = { background: "none", border: `1px solid ${T.border}`, borderRadius: 8, padding: "4px 9px", fontSize: 11.5, fontWeight: 700, color: T.textSecondary, cursor: "pointer", fontFamily: "inherit" };
 const Satir = ({ children }) => <div className="r-satir" style={{ borderTop: `1px solid ${T.border}`, padding: "9px 0", fontSize: 13.5, lineHeight: 1.5, color: T.textSecondary, overflowWrap: "anywhere" }}>{children}</div>;
 const Yok = ({ children }) => <div style={{ fontSize: 13.5, color: T.textMuted }}>{children}</div>;
