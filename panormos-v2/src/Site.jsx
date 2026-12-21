@@ -404,8 +404,8 @@ export default function Site({ onEnter }) {
         <div className="sekil s1" aria-hidden="true" />
         <div className="sekil s2" aria-hidden="true" />
         <div className="kap">
-          <span className="ust-etiket"><span className="nabiz" />Bandırma'dan dijital ajans</span>
           <h1>
+            <span className="ust-etiket"><span className="nabiz" aria-hidden="true" />Bandırma sosyal medya ve reklam ajansı</span>
             <span className="satir dolu">MARKANI</span>
             <span className="satir cizgi">DİJİTALDE</span>
             <span className="satir donen" key={kelime}><span>{ROTATOR[kelime]}</span></span>
@@ -1235,6 +1235,7 @@ const SITE_CSS = `
 .pm-site .hero{position:relative;min-height:100vh;padding:150px 0 110px;display:flex;align-items:center;overflow:hidden;background:var(--krem)}
 .pm-site .hero .kap{width:100%;z-index:2}
 .pm-site .ust-etiket{display:inline-flex;align-items:center;gap:10px;font-weight:800;font-size:13px;letter-spacing:.12em;text-transform:uppercase;background:var(--murekkep);color:#fff;padding:10px 16px;border-radius:100px;margin-bottom:28px}
+.pm-site h1 .ust-etiket{display:flex;width:fit-content;font-family:'Manrope',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;line-height:1.6}
 .pm-site .nabiz{width:10px;height:10px;border-radius:50%;background:var(--yesil);box-shadow:0 0 0 0 rgba(181,242,61,.7);animation:pmNabiz 1.8s infinite}
 @keyframes pmNabiz{70%{box-shadow:0 0 0 12px rgba(181,242,61,0)}100%{box-shadow:0 0 0 0 rgba(181,242,61,0)}}
 .pm-site h1{font-size:clamp(38px,8vw,122px);margin-bottom:34px}

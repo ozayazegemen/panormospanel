@@ -85,12 +85,12 @@ const ISLETME = {
   image: `${SITE}/isler/qr-menu.jpg`,
   telephone: "+905364716012",
   email: "info@panormosmedya.com",
-  address: { "@type": "PostalAddress", addressLocality: "Bandırma", addressRegion: "Balıkesir", addressCountry: "TR" },
+  address: { "@type": "PostalAddress", streetAddress: "Paşakent Mahallesi, Şehit Şener Köksal Caddesi No: 6/A, Pervin Sitesi", addressLocality: "Bandırma", addressRegion: "Balıkesir", addressCountry: "TR" },
   areaServed: [{ "@type": "City", name: "Bandırma" }, { "@type": "City", name: "Erdek" }, { "@type": "AdministrativeArea", name: "Balıkesir" }, { "@type": "Country", name: "Türkiye" }],
   sameAs: ["https://instagram.com/panormosmedya"],
 };
 const TEMEL_VERI = { "@context": "https://schema.org", "@graph": [{ "@type": "WebSite", "@id": `${SITE}/#site`, name: "Panormos Medya", alternateName: "Panormos", url: `${SITE}/`, inLanguage: "tr-TR" }, ISLETME] };
-const altBilgi = `<footer><p>Panormos Medya · Bandırma / Balıkesir · <a href="tel:+905364716012">0536 471 60 12</a> · <a href="mailto:info@panormosmedya.com">info@panormosmedya.com</a></p>
+const altBilgi = `<footer><p>Panormos Medya · Paşakent Mahallesi, Şehit Şener Köksal Caddesi No: 6/A, Pervin Sitesi, Bandırma / Balıkesir · <a href="tel:+905364716012">0536 471 60 12</a> · <a href="mailto:info@panormosmedya.com">info@panormosmedya.com</a></p>
 <nav><a href="/">Ana sayfa</a> · <a href="/qr-menu">QR Menü</a> · <a href="/blog">Blog</a></nav></footer>`;
 
 async function supabaseOku(yol) {
@@ -115,7 +115,8 @@ async function calistir() {
     baslik: "Panormos Medya — Bandırma Sosyal Medya ve Dijital Reklam Ajansı",
     aciklama: "Bandırma merkezli, Erdek'e de hizmet veren dijital ajans: Instagram ve sosyal medya yönetimi, Meta reklamları, SEO, tanıtım filmi ve drone çekimi, tasarım, web sitesi ve QR menü.",
     resim: `${SITE}/isler/qr-menu.jpg`,
-    govde: `<header><h1>Panormos Medya: Bandırma Sosyal Medya ve Dijital Reklam Ajansı</h1>
+    govde: `<header><h1>Bandırma sosyal medya ve reklam ajansı: Markanı dijitalde konuştururuz</h1>
+<p>Sosyal medya, reklam, çekim, tasarım ve yazılım tek çatı altında. Markanı görünür, aranır ve konuşulur yapan ekip.</p>
 <p>Bandırma, Erdek ve Balıkesir'deki işletmeler için sosyal medya yönetimi, reklam, içerik üretimi, tasarım ve yazılım hizmeti veriyoruz.</p></header>
 <section><h2>Hizmetler</h2>
 ${HIZMETLER.map((h) => `<article><h3>${kac(h.baslik)}</h3><p>${kac(h.metin)}</p><ul>${(h.etiket || []).map((e) => `<li>${kac(e)}</li>`).join("")}</ul></article>`).join("\n")}</section>
