@@ -5672,8 +5672,8 @@ function StaffPage({staff,setStaff,allStaff,perms}) {
           }
         }
       }
-      if (form.payDay) { const r = await saveStaffPayDay(data.id, form.payDay); if (r.error) swalAlert("Maaş ödeme günü kaydedilemedi: " + r.error.message); else setPayDays(r.map); }
-      if (form.maas) { const r = await saveStaffSalary(data.id, form.maas); if (r.error) swalAlert("Maaş tutarı kaydedilemedi: " + r.error.message); else setSalaries(r.map); }
+      if (perms?.accounting && form.payDay) { const r = await saveStaffPayDay(data.id, form.payDay); if (r.error) swalAlert("Maaş ödeme günü kaydedilemedi: " + r.error.message); else setPayDays(r.map); }
+      if (perms?.accounting && form.maas) { const r = await saveStaffSalary(data.id, form.maas); if (r.error) swalAlert("Maaş tutarı kaydedilemedi: " + r.error.message); else setSalaries(r.map); }
       setStaff(prev => [...prev, {
         id: data.id,
         name: data.name,
@@ -5726,11 +5726,11 @@ function StaffPage({staff,setStaff,allStaff,perms}) {
       return;
     }
 
-    if (String(editForm.payDay || "") !== String(payDays[editModal.id] || "")) {
+    if (perms?.accounting && String(editForm.payDay || "") !== String(payDays[editModal.id] || "")) {
       const r = await saveStaffPayDay(editModal.id, editForm.payDay);
       if (r.error) swalAlert("Maaş ödeme günü kaydedilemedi: " + r.error.message); else setPayDays(r.map);
     }
-    if (String(editForm.maas || "") !== String(salaries[editModal.id] || "")) {
+    if (perms?.accounting && String(editForm.maas || "") !== String(salaries[editModal.id] || "")) {
       const r = await saveStaffSalary(editModal.id, editForm.maas);
       if (r.error) swalAlert("Maaş tutarı kaydedilemedi: " + r.error.message); else setSalaries(r.map);
     }
@@ -5865,8 +5865,8 @@ function StaffPage({staff,setStaff,allStaff,perms}) {
       <FormField label="🔑 Giriş Şifresi (çalışan bununla girecek)"><Input type="text" placeholder="En az 6 karakter" value={form.password||""} onChange={e=>setForm(f=>({...f,password:e.target.value}))} /></FormField>
       <FormField label="Telefon"><Input placeholder="05XX XXX XX XX" value={form.phone||""} onChange={e=>setForm(f=>({...f,phone:e.target.value}))} /></FormField>
       <FormField label="Başlangıç Tarihi"><Input type="date" value={form.startDate||""} onChange={e=>setForm(f=>({...f,startDate:e.target.value}))} /></FormField>
-      <FormField label="Maaş Ödeme Günü"><PayDaySelect value={form.payDay} onChange={e=>setForm(f=>({...f,payDay:e.target.value}))} /></FormField>
-      <FormField label="Aylık Maaş (₺)"><Input type="number" placeholder="Örn. 45000" value={form.maas||""} onChange={e=>setForm(f=>({...f,maas:e.target.value}))} /></FormField>
+      {perms?.accounting && <FormField label="Maaş Ödeme Günü"><PayDaySelect value={form.payDay} onChange={e=>setForm(f=>({...f,payDay:e.target.value}))} /></FormField>}
+      {perms?.accounting && <FormField label="Aylık Maaş (₺)"><Input type="number" placeholder="Örn. 45000" value={form.maas||""} onChange={e=>setForm(f=>({...f,maas:e.target.value}))} /></FormField>}
       <div style={{fontSize:11.5,color:T.textMuted,marginTop:-8,marginBottom:12,lineHeight:1.5}}>Gün ve tutar girilirse Muhasebe'de her ay bu çalışana maaş borcu kendiliğinden yazılır; ödeme yaptıkça düşer.</div>
 
       <div style={{marginTop:16,marginBottom:12,paddingTop:16,borderTop:`1px solid ${T.border}`}}>
@@ -5905,8 +5905,8 @@ function StaffPage({staff,setStaff,allStaff,perms}) {
       </FormField>
       <FormField label="Telefon"><Input placeholder="05XX XXX XX XX" value={editForm.phone||""} onChange={e=>setEditForm(f=>({...f,phone:e.target.value}))} /></FormField>
       <FormField label="Başlangıç Tarihi"><Input type="date" value={editForm.startDate||""} onChange={e=>setEditForm(f=>({...f,startDate:e.target.value}))} /></FormField>
-      <FormField label="Maaş Ödeme Günü"><PayDaySelect value={editForm.payDay} onChange={e=>setEditForm(f=>({...f,payDay:e.target.value}))} /></FormField>
-      <FormField label="Aylık Maaş (₺)"><Input type="number" placeholder="Örn. 45000" value={editForm.maas||""} onChange={e=>setEditForm(f=>({...f,maas:e.target.value}))} /></FormField>
+      {perms?.accounting && <FormField label="Maaş Ödeme Günü"><PayDaySelect value={editForm.payDay} onChange={e=>setEditForm(f=>({...f,payDay:e.target.value}))} /></FormField>}
+      {perms?.accounting && <FormField label="Aylık Maaş (₺)"><Input type="number" placeholder="Örn. 45000" value={editForm.maas||""} onChange={e=>setEditForm(f=>({...f,maas:e.target.value}))} /></FormField>}
       <div style={{fontSize:11.5,color:T.textMuted,marginTop:-8,marginBottom:12,lineHeight:1.5}}>Gün ve tutar girilirse Muhasebe'de her ay bu çalışana maaş borcu kendiliğinden yazılır; ödeme yaptıkça düşer. Tutarı değiştirirseniz sonraki aylar yeni tutarla yazılır.</div>
 
       <div style={{marginTop:16,marginBottom:12,paddingTop:16,borderTop:`1px solid ${T.border}`}}>
@@ -6867,8 +6867,8 @@ function getPerms(s) {
     finance: s._fiyatSahibi === true,       // Müşteri ücretleri ve faturaları: yalnızca panel sahibi (yetkiyle verilemez)
     manageClients: isAdmin || s.perm_manage_clients === true,  // Müşteri ekle/düzenle/sil
     manageStaff: isAdmin || s.perm_manage_staff === true,      // Çalışan ekle/düzenle/sil
-    accounting: isAdmin,      // Muhasebe: sadece yönetici
-    companyFinance: isAdmin,  // Şirket geliri, gideri, kârı, ciro: sadece yönetici
+    accounting: s._fiyatSahibi === true,      // Muhasebe: yalnızca panel sahibi (yönetici yetkisi verilse de görmez)
+    companyFinance: s._fiyatSahibi === true,  // Şirket geliri, gideri, kârı, ciro, maaşlar: yalnızca panel sahibi
     mail: isAdmin,            // E-posta kutusu: sadece yönetici
     reports: isAdmin || s.perm_reports === true, // Sosyal medya raporlama
   };
