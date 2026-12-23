@@ -1152,6 +1152,109 @@ export function InstagramIstatistik({ client, currentStaff }) {
     setRaporBusy(false);
   };
 
+  // Dönem raporu: seçili ayla biten son 3 / 6 / 9 / 12 ayın toplu Instagram raporu
+  const [donem, setDonem] = useState(3);
+  const [donemDurum, setDonemDurum] = useState("");
+  const donemRaporu = async (asPdf) => {
+    const adet = Number(donem);
+    setDonemDurum("Aylar hesaplanıyor…");
+    try {
+      await loadQuoteSettings();
+      // 1) Aylık özetler: sunucu her çağrıda eksik bir ayı hesaplar, bitene kadar sor
+      let ozetler = null;
+      for (let i = 0; i < adet + 6; i++) {
+        const r = await panelFetch(`/.netlify/functions/planlayici?islem=ozet&client=${client.id}&ay=${ay}&adet=${adet}${hesapParam}`);
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || `Hata ${r.status}`);
+        if (!j.bagli) throw new Error("Instagram hesabı bağlı değil");
+        ozetler = j.aylar || [];
+        if (!(j.eksik > 0)) break;
+        setDonemDurum(`Aylar hesaplanıyor… ${ozetler.filter(o => o.veriVar).length}/${adet}`);
+      }
+      const aylar = (ozetler || []).filter(o => o.veriVar);
+      if (!aylar.length) throw new Error("Bu dönem için veri alınamadı");
+      // 2) Her ayın paylaşımları (önbellekten gelir): en iyi içerikler ve format analizi için
+      setDonemDurum("Paylaşımlar toplanıyor…");
+      const ayVerileri = await Promise.all(aylar.map(o => panelFetch(`/.netlify/functions/planlayici?islem=istatistik&client=${client.id}&ay=${o.ay}${hesapParam}`).then(r => r.ok ? r.json() : null).catch(() => null)));
+      const tumMedya = ayVerileri.flatMap(v => v?.medya || []);
+      const hesapBilgi = ayVerileri.map(v => v?.hesap).filter(Boolean).pop() || veri?.hesap || {};
+      setDonemDurum("Rapor hazırlanıyor…");
+
+      const T_ = (k) => aylar.reduce((s, o) => s + (Number(o[k]) || 0), 0);
+      const ayKisa = (a) => { const [y, m] = a.split("-").map(Number); return AYLAR[m - 1].slice(0, 3) + " " + String(y).slice(2); };
+      const ayEt = aylar.map(o => ayKisa(o.ay));
+      const donemYazi = `${ayYaz(aylar[0].ay)} – ${ayYaz(aylar[aylar.length - 1].ay)}`;
+      const goruntulenme = T_("goruntulenme"), erisim = T_("erisim"), etkilesim = T_("etkilesim"), paylasim = T_("paylasim");
+      const profilVar = aylar.some(o => o.profil != null), profil = T_("profil");
+      const takipciAylar = aylar.filter(o => o.takipci != null);
+      const ilkTakipci = takipciAylar[0]?.takipci ?? null, sonTakipci = hesapBilgi.takipci ?? takipciAylar[takipciAylar.length - 1]?.takipci ?? null;
+      const yeniVar = aylar.some(o => o.yeniTakipci != null), yeni = T_("yeniTakipci"), ayrilan = T_("ayrilan");
+      const ort = (x) => Math.round(x / aylar.length);
+      const enIyiAy = [...aylar].sort((a, b) => (b.goruntulenme || 0) - (a.goruntulenme || 0))[0];
+      const enCokEtk = [...aylar].sort((a, b) => (b.etkilesim || 0) - (a.etkilesim || 0))[0];
+      const ilk = aylar[0], son = aylar[aylar.length - 1];
+      const gonderiErisim = tumMedya.reduce((s, x) => s + (Number(x.erisim) || 0), 0);
+      const oran = gonderiErisim ? etkilesim / gonderiErisim * 100 : null;
+      const oranYaz = (x) => x === null ? "—" : "%" + (x < 1 ? x.toFixed(2) : x.toFixed(1)).replace(".", ",");
+      const sirali = [...tumMedya].sort((a, b) => (Number(b.goruntulenme) || 0) - (Number(a.goruntulenme) || 0));
+      const enIyi = sirali.slice(0, 10);
+      const [foto, ...kucukler] = await Promise.all([hesapBilgi.foto ? gorselVeri(hesapBilgi.foto) : "", ...enIyi.map(x => x.gorsel ? gorselVeri(x.gorsel) : "")]);
+      const turler = ["reels", "carousel", "post", "story"].map(t => { const l = tumMedya.filter(x => x.tur === t); return { t, adet: l.length, ort: l.length ? Math.round(l.reduce((s, x) => s + (Number(x.goruntulenme) || 0), 0) / l.length) : 0, etk: l.reduce((s, x) => s + (Number(x.begeni) || 0) + (Number(x.yorum) || 0) + (Number(x.kaydetme) || 0) + (Number(x.paylasim) || 0), 0) }; }).filter(x => x.adet);
+      const enIyiTur = [...turler].sort((a, b) => b.ort - a.ort)[0];
+      const gunler = GUNLER.map((g, i) => { const l = tumMedya.filter(x => new Date(x.zaman).getDay() === i); return { g, adet: l.length, ort: l.length ? Math.round(l.reduce((s, x) => s + (Number(x.goruntulenme) || 0), 0) / l.length) : 0 }; }).filter(x => x.adet);
+      const enIyiGun = [...gunler].sort((a, b) => b.ort - a.ort)[0];
+      const degisimYaz = (a, b) => { const x = rDegisim(a, b); return !x ? "" : x.yuzde === null ? ` (${x.fark > 0 ? "+" : ""}${rSayi(x.fark)})` : ` (${x.yuzde > 0 ? "+" : ""}${x.yuzde}%)`; };
+
+      const vurgular = [
+        { baslik: `${adet} ayda ${rSayi(goruntulenme)} görüntülenme`, metin: `Aylık ortalama ${rSayi(ort(goruntulenme))} görüntülenme ve ${rSayi(ort(erisim))} erişilen hesap.`, renk: "#2D5BFF" },
+        aylar.length > 1 ? { baslik: "Dönem başı ve sonu", metin: `${ayYaz(ilk.ay)} ayında ${rSayi(ilk.goruntulenme)} olan aylık görüntülenme ${ayYaz(son.ay)} ayında ${rSayi(son.goruntulenme)} oldu${degisimYaz(son.goruntulenme, ilk.goruntulenme)}.`, renk: "#F25124" } : null,
+        enIyiAy ? { baslik: `En güçlü ay: ${ayYaz(enIyiAy.ay)}`, metin: `${rSayi(enIyiAy.goruntulenme)} görüntülenme, ${rSayi(enIyiAy.erisim)} erişim, ${enIyiAy.paylasim} paylaşım.`, renk: "#7B3FF2" } : null,
+        enCokEtk && enCokEtk.ay !== enIyiAy?.ay ? { baslik: `En çok etkileşim: ${ayYaz(enCokEtk.ay)}`, metin: `${rSayi(enCokEtk.etkilesim)} etkileşim alındı.`, renk: "#FF2E88" } : null,
+        oran !== null ? { baslik: `Gönderi etkileşim oranı ${oranYaz(oran)}`, metin: `Dönem boyunca toplam ${rSayi(etkilesim)} etkileşim (beğeni, yorum, kaydetme, paylaşım).`, renk: "#2D5BFF" } : null,
+        ilkTakipci != null && sonTakipci != null && takipciAylar[0]?.ay !== son.ay ? { baslik: `Takipçi ${rSayi(ilkTakipci)} → ${rSayi(sonTakipci)}`, metin: `${ayYaz(takipciAylar[0].ay)} sonundan bugüne ${sonTakipci - ilkTakipci > 0 ? "+" : ""}${rSayi(sonTakipci - ilkTakipci)} takipçi değişimi.`, renk: "#22B07D" } : { baslik: `${rSayi(sonTakipci)} takipçi`, metin: "Hesabın güncel takipçi sayısı.", renk: "#22B07D" },
+        enIyi[0] ? { baslik: "Dönemin en çok izlenen içeriği", metin: `${turAdi(enIyi[0].tur)} · ${zamanYaz(enIyi[0].zaman).split(" · ")[0]} · ${rSayi(enIyi[0].goruntulenme)} görüntülenme.`, renk: "#E0A800" } : null,
+        enIyiTur && turler.length > 1 ? { baslik: `En verimli format: ${turAdi(enIyiTur.t)}`, metin: `${enIyiTur.adet} paylaşımda ortalama ${rSayi(enIyiTur.ort)} görüntülenme.`, renk: "#FF2E88" } : null,
+        enIyiGun && gunler.length > 1 && enIyiGun.adet > 2 ? { baslik: `En iyi gün: ${enIyiGun.g}`, metin: `${enIyiGun.g} günleri yapılan ${enIyiGun.adet} paylaşım ortalama ${rSayi(enIyiGun.ort)} görüntülenme aldı.`, renk: "#14B8A6" } : null,
+      ];
+      const kpi = [
+        { etiket: "Takipçi", deger: sonTakipci, renk: "#22B07D" },
+        { etiket: "Toplam görüntülenme", deger: goruntulenme, renk: "#2D5BFF" },
+        { etiket: "Toplam erişim", deger: erisim, renk: "#F25124" },
+        { etiket: "Toplam etkileşim", deger: etkilesim, renk: "#7B3FF2" },
+        { etiket: "Paylaşım", deger: paylasim, renk: "#FF2E88" },
+        { etiket: "Beğeni", deger: T_("begeni"), renk: "#EF4444" },
+        { etiket: "Kaydetme", deger: T_("kaydetme"), renk: "#F59E0B" },
+        { etiket: "Profil ziyareti", deger: profilVar ? profil : null, renk: "#14B8A6" },
+      ];
+      const vurguAy = aylar.findIndex(o => o.ay === enIyiAy?.ay);
+      const bolumler = [
+        raporKapak({ ustYazi: `Instagram ${adet} aylık performans raporu`, baslik: client.name, altBaslik: `@${hesapBilgi.kullanici || ""} · ${donemYazi}`, foto, rozetler: [`${rSayi(sonTakipci)} takipçi`, `${paylasim} paylaşım`, `${rSayi(goruntulenme)} görüntülenme`, `${rSayi(etkilesim)} etkileşim`] }),
+        raporKPI(kpi, 4),
+        raporBolum("Öne çıkanlar", raporVurgular(vurgular)),
+        aylar.length > 1 ? raporBolum("Aylara göre gelişim", raporIkili(
+          raporKutu("Görüntülenme ve erişim", grafikCizgi({ etiketler: ayEt, seriler: [{ ad: "Görüntülenme", degerler: aylar.map(o => o.goruntulenme), renk: "#2D5BFF" }, { ad: "Erişim", degerler: aylar.map(o => o.erisim), renk: "#F25124" }], yukseklik: 190, genislik: 330 })),
+          raporKutu("Etkileşim", grafikCubuk({ etiketler: ayEt, seriler: [{ ad: "Etkileşim", degerler: aylar.map(o => o.etkilesim), renk: "#7B3FF2" }], yukseklik: 190, genislik: 330, vurgu: aylar.findIndex(o => o.ay === enCokEtk?.ay) })))
+          + raporIkili(
+            raporKutu("Aylık paylaşım sayısı", grafikCubuk({ etiketler: ayEt, seriler: [{ ad: "Paylaşım", degerler: aylar.map(o => o.paylasim), renk: "#FF2E88" }], yukseklik: 170, genislik: 330 })),
+            takipciAylar.length > 1 ? raporKutu("Takipçi", grafikCizgi({ etiketler: ayEt, seriler: [{ ad: "Takipçi", degerler: aylar.map(o => o.takipci ?? null), renk: "#22B07D" }], yukseklik: 170, genislik: 330, sifirdan: false }))
+              : profilVar ? raporKutu("Profil ziyareti", grafikCubuk({ etiketler: ayEt, seriler: [{ ad: "Profil ziyareti", degerler: aylar.map(o => o.profil ?? 0), renk: "#14B8A6" }], yukseklik: 170, genislik: 330, vurgu: vurguAy })) : ""), `${donemYazi}`) : "",
+        raporBolum("Ay ay sonuçlar", raporTablo(["Ay", "Paylaşım", "Görüntülenme", "Erişim", "Etkileşim", "Beğeni", "Yorum", "Kaydetme", "Profil ziyareti", ...(yeniVar ? ["Yeni takipçi", "Ayrılan"] : [])],
+          [...aylar.map(o => [ayYaz(o.ay), rSayi(o.paylasim), rSayi(o.goruntulenme), rSayi(o.erisim), rSayi(o.etkilesim), rSayi(o.begeni), rSayi(o.yorum), rSayi(o.kaydetme), o.profil == null ? "—" : rSayi(o.profil), ...(yeniVar ? [o.yeniTakipci == null ? "—" : rSayi(o.yeniTakipci), o.ayrilan == null ? "—" : rSayi(o.ayrilan)] : [])]),
+            [{ html: "<b>Toplam</b>" }, rSayi(paylasim), rSayi(goruntulenme), rSayi(erisim), rSayi(etkilesim), rSayi(T_("begeni")), rSayi(T_("yorum")), rSayi(T_("kaydetme")), profilVar ? rSayi(profil) : "—", ...(yeniVar ? [rSayi(yeni), rSayi(ayrilan)] : [])]],
+          ["sol", "sag", "sag", "sag", "sag", "sag", "sag", "sag", "sag", "sag", "sag"])),
+        tumMedya.length ? raporBolum("İçerik analizi", raporIkili(
+          raporKutu("Etkileşim dağılımı", grafikHalka({ dilimler: [{ ad: "Beğeni", deger: T_("begeni"), renk: "#EF4444" }, { ad: "Yorum", deger: T_("yorum"), renk: "#8B5CF6" }, { ad: "Kaydetme", deger: T_("kaydetme"), renk: "#F59E0B" }, { ad: "Paylaşım", deger: T_("paylasimSayisi"), renk: "#06B6D4" }], merkez: rKisa(etkilesim), merkezAlt: "etkileşim" })),
+          raporKutu("İçerik türlerine göre ortalama görüntülenme", turler.length ? grafikYatayCubuk({ satirlar: turler.map((x, i) => ({ ad: turAdi(x.t), alt: `${x.adet} paylaşım · ${rSayi(x.etk)} etkileşim`, deger: x.ort, renk: RAPOR_PALET[i % RAPOR_PALET.length] })) }) : "<div class='r-kucuk'>Paylaşım yok</div>"))
+          + (gunler.length > 1 ? raporKutu("Haftanın günlerine göre ortalama görüntülenme", grafikCubuk({ etiketler: gunler.map(x => x.g), seriler: [{ ad: "Ortalama görüntülenme", degerler: gunler.map(x => x.ort), renk: "#2D5BFF" }], yukseklik: 170 })) : "")) : "",
+        enIyi.length ? raporBolum("Dönemin en iyi içerikleri", raporTablo(["", "Tarih", "Tür", "Açıklama", "Görüntülenme", "Erişim", "Beğeni", "Yorum", "Kaydetme"], enIyi.map((x, i) => [{ html: kucukler[i] ? `<img src="${kucukler[i]}" alt="">` : "" }, zamanYaz(x.zaman).split(" · ")[0], turAdi(x.tur), (x.aciklama || "").slice(0, 70), rSayi(x.goruntulenme), rSayi(x.erisim), rSayi(x.begeni), rSayi(x.yorum), rSayi(x.kaydetme)]), ["sol", "sol", "sol", "sol", "sag", "sag", "sag", "sag", "sag"]), "Görüntülenmeye göre ilk 10") : "",
+        `<div class="r-kucuk">Veriler Instagram'dan ${new Date().toLocaleDateString("tr-TR")} tarihinde alındı. Erişim aylık değerlerin toplamıdır (aynı kişi farklı aylarda tekrar sayılabilir). ${son.ay === kacay(0) ? "Son ay henüz bitmediği için o ayın değerleri bugüne kadardır." : ""}</div>`,
+      ];
+      const html = raporHTML({ baslik: `${client.name} · Instagram ${adet} aylık rapor`, altNot: `${kacis(client.name)} · Instagram ${adet} aylık rapor · ${kacis(donemYazi)}`, bolumler });
+      if (asPdf) downloadPdfFromHTML(html, `${client.name}-Instagram-${adet}-Aylik-Rapor-${ay}.pdf`); else openPrintWindow(html);
+    } catch (e) { swalAlert("Dönem raporu hazırlanamadı: " + e.message); }
+    setDonemDurum("");
+  };
+
   return <div>
     <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
       <div style={{ width: 180 }}><Select value={ay} onChange={e => setAy(e.target.value)}>{Array.from({ length: 12 }, (_, i) => kacay(i)).map(a => <option key={a} value={a}>{ayYaz(a)}</option>)}</Select></div>
@@ -1162,6 +1265,15 @@ export function InstagramIstatistik({ client, currentStaff }) {
       {veri?.bagli && <Btn onClick={() => rapor(false)} disabled={yukleniyor || raporBusy}>🖨️ Yazdır</Btn>}
       {veri?.bagli && <Btn variant="primary" onClick={() => rapor(true)} disabled={yukleniyor || raporBusy}>{raporBusy ? "Rapor hazırlanıyor…" : "📊 PDF Rapor"}</Btn>}
     </div>
+    {veri?.bagli && <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 14, padding: "10px 12px", background: T.bgInput, borderRadius: 12 }}>
+      <span style={{ fontSize: 12.5, fontWeight: 700, color: T.textPrimary }}>Dönem raporu</span>
+      <div style={{ width: 130 }}><Select value={donem} onChange={e => setDonem(Number(e.target.value))}>{[3, 6, 9, 12].map(n => <option key={n} value={n}>{n} aylık</option>)}</Select></div>
+      <span style={{ fontSize: 11.5, color: T.textMuted }}>{(() => { const [y, m] = ay.split("-").map(Number); const d = new Date(y, m - donem, 1); return `${AYLAR[d.getMonth()]} ${d.getFullYear()} – ${ayYaz(ay)}`; })()}</span>
+      <div style={{ flex: 1 }} />
+      {donemDurum && <span style={{ fontSize: 11.5, color: T.textMuted }}>{donemDurum}</span>}
+      <Btn onClick={() => donemRaporu(false)} disabled={!!donemDurum}>🖨️ Yazdır</Btn>
+      <Btn variant="primary" onClick={() => donemRaporu(true)} disabled={!!donemDurum}>{donemDurum ? "Hazırlanıyor…" : `📊 ${donem} aylık PDF`}</Btn>
+    </div>}
     {hata && <div style={{ fontSize: 12.5, color: T.redText, background: T.redDim, padding: "10px 12px", borderRadius: 10, marginBottom: 12 }}>İstatistikler alınamadı: {hata}</div>}
     {veri && !veri.bagli && <div style={{ fontSize: 13, color: T.textSecondary, padding: 16, background: T.bgInput, borderRadius: 12 }}>Bu müşterinin Instagram hesabı henüz bağlı değil. Paylaşım Planlayıcı → Instagram hesapları sekmesinden bağlayın.</div>}
     {veri?.bagli && <>
