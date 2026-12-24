@@ -2,6 +2,7 @@
 //   GET  ?islem=hesaplar         → bağlı Instagram işletme hesapları
 //   GET  ?islem=istatistik&client=<id>&ay=YYYY-MM[&ig=<hesap>] → müşterinin Instagram istatistikleri (ig: müşterinin ek hesaplarından biri; boşsa birincil)
 //   GET  ?islem=ozet&client=<id>&ay=YYYY-MM&adet=6[&ig=<hesap>] → son aylar özeti (grafik, önceki aya göre değişim)
+//   GET  ?islem=aktif-saat&client=<id>[&ig=<hesap>] → takipçilerin çevrimiçi olduğu saatler (son 30 gün, Türkiye saati)
 //   GET  ?islem=musteri-hesaplar&client=<id> → müşterinin bağlı hesapları (birincil + ek)
 //   GET  ?islem=gorsel&url=<instagram görseli> → görseli base64 döndürür (PDF rapor için)
 //   POST { islem: "simdi", id }  → bir paylaşımı beklemeden ilerletir (Şimdi paylaş / Tekrar dene)
@@ -13,7 +14,7 @@ const { yetkili } = require("../lib/auth.cjs");
 const { durumYaz, isImzasi } = require("../lib/yapay-zeka.cjs");
 const { reklamListesi } = require("../lib/icerik-analiz.cjs");
 const { elleYaz } = require("../lib/reklamli.cjs");
-const { calistir, hesaplar, istatistikOnbellekli, aylikOzet, musteriHesaplari, musterileriOku } = require("../lib/planlayici.cjs");
+const { calistir, hesaplar, istatistikOnbellekli, aylikOzet, aktifSaatler, musteriHesaplari, musterileriOku } = require("../lib/planlayici.cjs");
 const { veritabani } = require("../lib/qr-abonelik.cjs");
 
 const YANIT = (statusCode, govde) => ({ statusCode, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, body: JSON.stringify(govde) });
@@ -49,6 +50,16 @@ exports.handler = async (event) => {
         const q = event.queryStringParameters || {};
         if (!/^[0-9a-f-]{36}$/i.test(q.client || "")) return YANIT(400, { error: "Eksik bilgi" });
         return YANIT(200, await reklamListesi(q.client, q.ig || null, q.yenile === "1"));
+      }
+      if (islem === "aktif-saat") {
+        const q = event.queryStringParameters || {};
+        if (!/^[0-9a-f-]{36}$/i.test(q.client || "")) return YANIT(400, { error: "Eksik bilgi" });
+        const [m] = await musterileriOku(veritabani(), `id=eq.${q.client}`);
+        const liste = musteriHesaplari(m);
+        if (!liste.length) return YANIT(200, { bagli: false });
+        const secilen = q.ig ? liste.find(h => h.id === String(q.ig)) : liste[0];
+        if (!secilen) return YANIT(400, { error: "Bu Instagram hesabı müşteriye bağlı değil." });
+        return YANIT(200, { bagli: true, ...(await aktifSaatler(secilen.id)) });
       }
       if (islem === "istatistik" || islem === "ozet") {
         const q = event.queryStringParameters || {};

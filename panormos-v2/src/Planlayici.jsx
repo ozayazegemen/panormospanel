@@ -1284,6 +1284,7 @@ export function InstagramIstatistik({ client, currentStaff }) {
       <IcerikAnaliz client={client} hesap={hesap} currentStaff={currentStaff} />
       {ozet && ozet.some(o => o.veriVar) && <AylikGrafik aylar={ozet} secili={ay} eksik={ozetEksik} />}
       {tk.kayitVar ? <TakipciGrafik gunler={tk.gunler} /> : <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 14 }}>Takipçi hareketi (yeni / bırakan) her gece kaydedilir; ilk kayıttan sonra burada günlük grafik görünür.</div>}
+      <AktifSaatler client={client} hesapParam={hesapParam} />
       <MusteriReklamlari client={client} ay={ay} onVeri={setReklamlar} />
       <div style={{ overflowX: "auto", border: `1px solid ${T.border}`, borderRadius: 12 }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, minWidth: 760 }}>
@@ -1301,6 +1302,36 @@ export function InstagramIstatistik({ client, currentStaff }) {
         </table>
       </div>
     </>}
+  </div>;
+}
+
+// Takipçilerin aktif saatleri: son 30 günün ortalaması, en yoğun 3 saat vurgulanır
+function AktifSaatler({ client, hesapParam }) {
+  const [v, setV] = useState(null);
+  const [hata, setHata] = useState("");
+  useEffect(() => {
+    let iptal = false; setV(null); setHata("");
+    panelFetch(`/.netlify/functions/planlayici?islem=aktif-saat&client=${client.id}${hesapParam}`)
+      .then(async r => { const j = await r.json().catch(() => ({})); if (iptal) return; if (!r.ok) setHata(j.error || `Hata ${r.status}`); else setV(j); })
+      .catch(e => { if (!iptal) setHata(e.message); });
+    return () => { iptal = true; };
+  }, [client.id, hesapParam]);
+  const saatler = v?.saatler || [];
+  const enCok = Math.max(0, ...saatler.map(x => x || 0));
+  const ilk3 = saatler.map((n, s) => ({ n: n || 0, s })).filter(x => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 3).map(x => x.s);
+  const aralik = (s) => `${ikiHane(s)}:00–${ikiHane((s + 1) % 24)}:00`;
+  return <div style={{ border: `1px solid ${T.border}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
+    <div style={{ fontSize: 13, fontWeight: 700, color: T.textPrimary }}>🕒 Takipçilerin aktif saatleri</div>
+    {hata ? <div style={{ fontSize: 12, color: T.textMuted, marginTop: 6 }}>Aktif saatler alınamadı: {hata}</div>
+      : !v ? <div style={{ fontSize: 12, color: T.textMuted, marginTop: 6 }}>Alınıyor…</div>
+      : !enCok ? <div style={{ fontSize: 12, color: T.textMuted, marginTop: 6 }}>Instagram bu hesap için aktif saat verisi vermedi (100 takipçinin altındaki hesaplarda verilmez).</div>
+      : <>
+        <div style={{ fontSize: 12, color: T.textSecondary, marginTop: 4, marginBottom: 12 }}>En yoğun saatler: <b style={{ color: T.textPrimary }}>{ilk3.map(aralik).join(", ")}</b> · {v.gun} günün ortalaması, Türkiye saati</div>
+        <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 120 }}>
+          {saatler.map((n, s) => <div key={s} title={`${aralik(s)}: ortalama ${sayiYaz(n)} takipçi çevrimiçi`} style={{ flex: 1, height: `${Math.max(2, (n || 0) / enCok * 100)}%`, background: ilk3.includes(s) ? "#F25124" : "#2D5BFF", opacity: ilk3.includes(s) ? 1 : 0.55, borderRadius: "4px 4px 0 0" }} />)}
+        </div>
+        <div style={{ display: "flex", gap: 3, marginTop: 4 }}>{saatler.map((_, s) => <div key={s} style={{ flex: 1, textAlign: "center", fontSize: 10, color: T.textMuted }}>{s % 3 === 0 ? ikiHane(s) : ""}</div>)}</div>
+      </>}
   </div>;
 }
 

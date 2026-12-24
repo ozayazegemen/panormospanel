@@ -397,6 +397,22 @@ async function takipciHareketi(igId, sinceSn, untilSn) {
   return Object.keys(gunler).sort().map(g => ({ gun: g, yeni: gunler[g].yeni ?? null, ayrilan: gunler[g].ayrilan ?? null }));
 }
 
+// Takipçilerin çevrimiçi olduğu saatler (son 30 gün ortalaması, Türkiye saati).
+// Instagram saatleri Pasifik gününe göre 0-23 verir; end_time o günün sınırını UTC verdiği için yaz/kış farkı oradan çıkar.
+async function aktifSaatler(igId) {
+  const until = Math.floor(Date.now() / 1000), since = until - 30 * 86400;
+  const j = await graph(`/${igId}/insights?metric=online_followers&period=lifetime&since=${since}&until=${until}`);
+  const toplam = Array(24).fill(0), adet = Array(24).fill(0); let gun = 0;
+  for (const d of j.data || []) for (const v of d.values || []) {
+    const saatler = Object.entries(v.value || {});
+    if (!saatler.length || !v.end_time) continue; // Instagram bazı günleri boş döndürür
+    gun++;
+    const kayma = new Date(v.end_time).getUTCHours() + 3;
+    for (const [s, n] of saatler) { const t = (Number(s) + kayma) % 24; toplam[t] += Number(n) || 0; adet[t]++; }
+  }
+  return { gun, saatler: toplam.map((x, i) => adet[i] ? Math.round(x / adet[i]) : null) };
+}
+
 // Gece işi: bağlı her müşterinin takipçi sayısını ve son 30 günün hareketini ig_takipci_gunluk'a yazar
 async function takipciArsivle() {
   const db = veritabani();
@@ -487,4 +503,4 @@ async function aylikOzet(clientId, igId, ay, adet = 6, birincil = true) {
   return { aylar: aylar.map(a => ayOzeti(a, (onbellek.find(c => c.ay === a) || {}).veri || null)), eksik: Math.max(0, eksikler.length - (hesaplanan ? 1 : 0)) };
 }
 
-module.exports = { calistir, hesaplar, istatistik, istatistikOnbellekli, aylikOzet, takipciArsivle, imzaliBaglanti, graph, musteriHesaplari, musterileriOku };
+module.exports = { calistir, hesaplar, istatistik, istatistikOnbellekli, aylikOzet, aktifSaatler, takipciArsivle, imzaliBaglanti, graph, musteriHesaplari, musterileriOku };
