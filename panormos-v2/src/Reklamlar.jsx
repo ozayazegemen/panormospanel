@@ -467,7 +467,7 @@ function ReklamDetay({ r, musteri, onClose, onIslem }) {
 }
 
 // Müşteri → Instagram sekmesinde: o müşterinin reklamları (özet)
-export function MusteriReklamlari({ client, ay, onVeri }) {
+export function MusteriReklamlari({ client, ay, adet = 1, onVeri }) {
   const [liste, setListe] = useState(null);
   useEffect(() => {
     supabase.from("reklamlar").select("id,baslik,amac,durum,baslangic,bitis,butce_gunluk,sonuc").eq("client_id", client.id).order("created_at", { ascending: false }).limit(50)
@@ -476,9 +476,9 @@ export function MusteriReklamlari({ client, ay, onVeri }) {
   const ayici = useMemo(() => {
     if (!liste) return [];
     if (!ay) return liste;
-    const [y, m] = ay.split("-").map(Number); const ab = new Date(y, m - 1, 1), ae = new Date(y, m, 1);
+    const [y, m] = ay.split("-").map(Number); const ab = new Date(y, m - adet, 1), ae = new Date(y, m, 1);
     return liste.filter(r => { const b = new Date(r.baslangic), e = r.bitis ? new Date(r.bitis) : new Date(); return b < ae && e >= ab; });
-  }, [liste, ay]);
+  }, [liste, ay, adet]);
   useEffect(() => { if (onVeri && liste) onVeri(ayici); }, [ayici]);
   if (!liste || !ayici.length) return null;
   const top = (k) => ayici.reduce((s, r) => s + (Number(r.sonuc?.[k]) || 0), 0);

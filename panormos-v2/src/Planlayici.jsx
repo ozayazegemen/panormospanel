@@ -1022,6 +1022,9 @@ export function InstagramIstatistik({ client, currentStaff }) {
   const [reklamlar, setReklamlar] = useState([]); // o ayki reklamlar (PDF'e de girer)
   const [ozet, setOzet] = useState(null); // son 6 ayın özeti (grafik + önceki aya göre değişim)
   const [ozetEksik, setOzetEksik] = useState(0);
+  // Dönem: 1 = tek ay; 3 / 6 / 9 / 12 = seçili ayla biten dönem. Ekran ve PDF aynı veriyi kullanır.
+  const [donem, setDonem] = useState(1);
+  const [donemV, setDonemV] = useState(null); // { aylar, onceki, medya, hesap, gunler, eksikAy }
   // Müşterinin bağlı hesapları; birden fazlaysa seçim kutusu çıkar ("" = birincil)
   const [hesaplar, setHesaplar] = useState([]);
   const [hesap, setHesap] = useState("");
@@ -1085,6 +1088,7 @@ export function InstagramIstatistik({ client, currentStaff }) {
     ["Beğeni", top("begeni")], ["Yorum", top("yorum")], ["Kaydetme", top("kaydetme")], ["Paylaşım (gönderim)", top("paylasim")],
     ["Profil ziyareti", veri?.genel?.profile_views ?? null],
   ];
+  const gMedya = donem > 1 ? (donemV?.medya || []) : medya; // ekranda gösterilen paylaşımlar
   const ozet_ = ozetKutu; // PDF ve kutular bu listeyi kullanır
 
   // Grafikli, antetli aylık rapor (PDF ya da yazıcı). Görseller sunucu üzerinden alınır (Instagram CDN'i tarayıcıya izin vermez)
@@ -1161,34 +1165,58 @@ export function InstagramIstatistik({ client, currentStaff }) {
     setRaporBusy(false);
   };
 
-  // Dönem raporu: seçili ayla biten son 3 / 6 / 9 / 12 ayın toplu Instagram raporu
-  const [donem, setDonem] = useState(3);
   const [donemDurum, setDonemDurum] = useState("");
+  const [donemHata, setDonemHata] = useState("");
+  const [donemBekle, setDonemBekle] = useState("");
+  const [donemTur, setDonemTur] = useState(0); // Yenile'de artar
+  const [tumListe, setTumListe] = useState(false);
+  // Aylık özetler: sunucu her çağrıda eksik bir ayı hesaplar (en yeniden eskiye), bitene kadar sorulur
+  const ozetTopla = async (adet, iptal, bildir) => {
+    let l = [];
+    for (let i = 0; i < adet + 6 && !iptal(); i++) {
+      const r = await panelFetch(`/.netlify/functions/planlayici?islem=ozet&client=${client.id}&ay=${ay}&adet=${adet}${hesapParam}`);
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `Hata ${r.status}`);
+      if (!j.bagli) throw new Error("Instagram hesabı bağlı değil");
+      l = j.aylar || [];
+      if (!(j.eksik > 0)) break;
+      bildir?.(l.filter(o => o.veriVar).length);
+    }
+    return l;
+  };
+  useEffect(() => {
+    setDonemV(null); setDonemHata(""); setDonemBekle(""); setTumListe(false);
+    if (donem === 1) return;
+    let kapandi = false; const iptal = () => kapandi;
+    (async () => {
+      try {
+        setDonemBekle("Aylar hesaplanıyor…");
+        const aylar = (await ozetTopla(donem, iptal, n => { if (!kapandi) setDonemBekle(`Aylar hesaplanıyor… ${n}/${donem}`); })).filter(o => o.veriVar);
+        if (kapandi) return;
+        if (!aylar.length) throw new Error("Bu dönem için veri alınamadı");
+        setDonemBekle("Paylaşımlar toplanıyor…");
+        const ayVerileri = await Promise.all(aylar.map(o => panelFetch(`/.netlify/functions/planlayici?islem=istatistik&client=${client.id}&ay=${o.ay}${hesapParam}`).then(r => r.ok ? r.json() : null).catch(() => null)));
+        if (kapandi) return;
+        const sonuc = { aylar, onceki: null, medya: ayVerileri.flatMap(v => v?.medya || []).sort((x, y) => new Date(y.zaman) - new Date(x.zaman)), hesap: ayVerileri.map(v => v?.hesap).filter(Boolean).pop() || {}, gunler: ayVerileri.flatMap(v => v?.takipci?.gunler || []), eksikAy: donem - aylar.length + ayVerileri.filter(v => !v).length };
+        setDonemV(sonuc); setDonemBekle("");
+        // Önceki aynı uzunluktaki dönem (sunucu en çok 12 ay verir: 3 ve 6 aylıkta karşılaştırılabilir)
+        if (donem <= 6 && aylar.length === donem) {
+          const onceki = (await ozetTopla(donem * 2, iptal)).slice(0, donem);
+          if (!kapandi && onceki.length === donem && onceki.every(o => o.veriVar)) setDonemV({ ...sonuc, onceki });
+        }
+      } catch (e) { if (!kapandi) { setDonemBekle(""); setDonemHata(e.message); } }
+    })();
+    return () => { kapandi = true; };
+  }, [client.id, ay, hesap, donem, donemTur]);
+
   const donemRaporu = async (asPdf) => {
-    const adet = Number(donem);
-    setDonemDurum("Aylar hesaplanıyor…");
+    if (!donemV) return;
+    const adet = donem;
+    setDonemDurum("Rapor hazırlanıyor…");
     try {
       await loadQuoteSettings();
       const aktifS = await aktifSaatAl(client.id, hesap).then(v => { const y = yogunSaatler(v.saatler); return y ? { v, yogun: y } : null; }).catch(() => null);
-      // 1) Aylık özetler: sunucu her çağrıda eksik bir ayı hesaplar, bitene kadar sor
-      let ozetler = null;
-      for (let i = 0; i < adet + 6; i++) {
-        const r = await panelFetch(`/.netlify/functions/planlayici?islem=ozet&client=${client.id}&ay=${ay}&adet=${adet}${hesapParam}`);
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.error || `Hata ${r.status}`);
-        if (!j.bagli) throw new Error("Instagram hesabı bağlı değil");
-        ozetler = j.aylar || [];
-        if (!(j.eksik > 0)) break;
-        setDonemDurum(`Aylar hesaplanıyor… ${ozetler.filter(o => o.veriVar).length}/${adet}`);
-      }
-      const aylar = (ozetler || []).filter(o => o.veriVar);
-      if (!aylar.length) throw new Error("Bu dönem için veri alınamadı");
-      // 2) Her ayın paylaşımları (önbellekten gelir): en iyi içerikler ve format analizi için
-      setDonemDurum("Paylaşımlar toplanıyor…");
-      const ayVerileri = await Promise.all(aylar.map(o => panelFetch(`/.netlify/functions/planlayici?islem=istatistik&client=${client.id}&ay=${o.ay}${hesapParam}`).then(r => r.ok ? r.json() : null).catch(() => null)));
-      const tumMedya = ayVerileri.flatMap(v => v?.medya || []);
-      const hesapBilgi = ayVerileri.map(v => v?.hesap).filter(Boolean).pop() || veri?.hesap || {};
-      setDonemDurum("Rapor hazırlanıyor…");
+      const { aylar, medya: tumMedya } = donemV, hesapBilgi = donemV.hesap;
 
       const T_ = (k) => aylar.reduce((s, o) => s + (Number(o[k]) || 0), 0);
       const ayKisa = (a) => { const [y, m] = a.split("-").map(Number); return AYLAR[m - 1].slice(0, 3) + " " + String(y).slice(2); };
@@ -1270,41 +1298,39 @@ export function InstagramIstatistik({ client, currentStaff }) {
     <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
       <div style={{ width: 180 }}><Select value={ay} onChange={e => setAy(e.target.value)}>{Array.from({ length: 12 }, (_, i) => kacay(i)).map(a => <option key={a} value={a}>{ayYaz(a)}</option>)}</Select></div>
       {hesaplar.length > 1 && <div style={{ width: 220 }}><Select value={hesap} onChange={e => setHesap(e.target.value)}>{hesaplar.map(h => <option key={h.id} value={h.birincil ? "" : h.id}>@{h.kullanici || h.id}</option>)}</Select></div>}
-      <Btn onClick={() => getir(true)} disabled={yukleniyor}>{yukleniyor ? "Alınıyor… (20-30 sn sürebilir)" : "Yenile"}</Btn>
+      <Btn onClick={async () => { await getir(true); setDonemTur(t => t + 1); }} disabled={yukleniyor || !!donemBekle}>{yukleniyor ? "Alınıyor… (20-30 sn sürebilir)" : "Yenile"}</Btn>
       {veri?.onbellek && <span style={{ fontSize: 11, color: T.textMuted }}>Son güncelleme {new Date(veri.onbellek).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}</span>}
       <div style={{ flex: 1 }} />
-      {veri?.bagli && <Btn onClick={() => rapor(false)} disabled={yukleniyor || raporBusy}>🖨️ Yazdır</Btn>}
-      {veri?.bagli && <Btn variant="primary" onClick={() => rapor(true)} disabled={yukleniyor || raporBusy}>{raporBusy ? "Rapor hazırlanıyor…" : "📊 PDF Rapor"}</Btn>}
+      {veri?.bagli && donem === 1 && <><Btn onClick={() => rapor(false)} disabled={yukleniyor || raporBusy}>🖨️ Yazdır</Btn>
+        <Btn variant="primary" onClick={() => rapor(true)} disabled={yukleniyor || raporBusy}>{raporBusy ? "Rapor hazırlanıyor…" : "📊 PDF Rapor"}</Btn></>}
+      {veri?.bagli && donem > 1 && <><Btn onClick={() => donemRaporu(false)} disabled={!donemV || !!donemDurum}>🖨️ Yazdır</Btn>
+        <Btn variant="primary" onClick={() => donemRaporu(true)} disabled={!donemV || !!donemDurum}>{donemDurum || `📊 ${donem} aylık PDF`}</Btn></>}
     </div>
-    {veri?.bagli && <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 14, padding: "10px 12px", background: T.bgInput, borderRadius: 12 }}>
-      <span style={{ fontSize: 12.5, fontWeight: 700, color: T.textPrimary }}>Dönem raporu</span>
-      <div style={{ width: 130 }}><Select value={donem} onChange={e => setDonem(Number(e.target.value))}>{[3, 6, 9, 12].map(n => <option key={n} value={n}>{n} aylık</option>)}</Select></div>
-      <span style={{ fontSize: 11.5, color: T.textMuted }}>{(() => { const [y, m] = ay.split("-").map(Number); const d = new Date(y, m - donem, 1); return `${AYLAR[d.getMonth()]} ${d.getFullYear()} – ${ayYaz(ay)}`; })()}</span>
-      <div style={{ flex: 1 }} />
-      {donemDurum && <span style={{ fontSize: 11.5, color: T.textMuted }}>{donemDurum}</span>}
-      <Btn onClick={() => donemRaporu(false)} disabled={!!donemDurum}>🖨️ Yazdır</Btn>
-      <Btn variant="primary" onClick={() => donemRaporu(true)} disabled={!!donemDurum}>{donemDurum ? "Hazırlanıyor…" : `📊 ${donem} aylık PDF`}</Btn>
+    {veri?.bagli && <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
+      {[1, 3, 6, 9, 12].map(n => <Btn key={n} variant={donem === n ? "primary" : "ghost"} onClick={() => setDonem(n)} style={{ fontSize: 12, padding: "6px 12px" }}>{n === 1 ? "Aylık" : `${n} aylık`}</Btn>)}
+      {donemBekle && <span role="status" style={{ fontSize: 12, color: T.textMuted, marginLeft: 6 }}>{donemBekle} İlk açılışta birkaç dakika sürebilir.</span>}
     </div>}
+    {donemHata && <div style={{ fontSize: 12.5, color: T.redText, background: T.redDim, padding: "10px 12px", borderRadius: 10, marginBottom: 12 }}>Dönem istatistikleri alınamadı: {donemHata}</div>}
     {hata && <div style={{ fontSize: 12.5, color: T.redText, background: T.redDim, padding: "10px 12px", borderRadius: 10, marginBottom: 12 }}>İstatistikler alınamadı: {hata}</div>}
     {veri && !veri.bagli && <div style={{ fontSize: 13, color: T.textSecondary, padding: 16, background: T.bgInput, borderRadius: 12 }}>Bu müşterinin Instagram hesabı henüz bağlı değil. Paylaşım Planlayıcı → Instagram hesapları sekmesinden bağlayın.</div>}
-    {veri?.bagli && <>
-      <div style={{ fontSize: 12, color: T.textSecondary, marginBottom: 10 }}>@{veri.hesap?.kullanici} · {ayYaz(ay)}</div>
+    {veri?.bagli && (donem === 1 || donemV) && <>
+      <div style={{ fontSize: 12, color: T.textSecondary, marginBottom: 10 }}>@{veri.hesap?.kullanici} · {donem === 1 ? ayYaz(ay) : `${ayYaz(donemV.aylar[0].ay)} – ${ayYaz(donemV.aylar[donemV.aylar.length - 1].ay)}`}{donem > 1 && donemV.eksikAy > 0 ? " · bazı ayların verisi alınamadı" : ""}{donem > 1 && donemV.onceki ? ` · oklar önceki ${donem} aya göre` : ""}</div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10, marginBottom: 16 }}>
-        {ozet_.map(([l, v]) => { const d = okYazi(degisim(DEGISIM_ANAHTARI[l])); return <StatCard key={l} label={l} value={sayiYaz(v)} sub={d ? <span style={{ color: d.renk, fontWeight: 700 }}>{d.metin}</span> : (buAyOz && !oncekiOz?.veriVar && ozetEksik > 0 ? "önceki ay hesaplanıyor…" : undefined)} />; })}
+        {donem > 1 ? donemKutulari(donemV).map(([l, v, sm, on]) => { const f = on > 0 && sm != null ? Math.round((sm / on - 1) * 100) : null; return <StatCard key={l} label={l} value={sayiYaz(v)} sub={f !== null ? <span style={{ color: f > 0 ? T.greenText : f < 0 ? T.redText : T.textMuted, fontWeight: 700 }}>{f > 0 ? "▲ +" : f < 0 ? "▼ " : "• "}{f}% önceki {donem} aya göre</span> : undefined} />; }) : ozet_.map(([l, v]) => { const d = okYazi(degisim(DEGISIM_ANAHTARI[l])); return <StatCard key={l} label={l} value={sayiYaz(v)} sub={d ? <span style={{ color: d.renk, fontWeight: 700 }}>{d.metin}</span> : (buAyOz && !oncekiOz?.veriVar && ozetEksik > 0 ? "önceki ay hesaplanıyor…" : undefined)} />; })}
       </div>
       <AktifSaatler client={client} ig={hesap} />
-      <IzlenmeKarnesi client={client} ig={hesap} ay={ay} medya={medya} ozet={ozet} eksik={ozetEksik} />
+      <IzlenmeKarnesi client={client} ig={hesap} ay={ay} medya={gMedya} ozet={ozet} eksik={donem > 1 ? 0 : ozetEksik} donem={donem > 1 ? donemV : null} />
       <IcerikAnaliz client={client} hesap={hesap} currentStaff={currentStaff} />
-      {ozet && ozet.some(o => o.veriVar) && <AylikGrafik aylar={ozet} secili={ay} eksik={ozetEksik} />}
-      {tk.kayitVar ? <TakipciGrafik gunler={tk.gunler} /> : <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 14 }}>Takipçi hareketi (yeni / bırakan) her gece kaydedilir; ilk kayıttan sonra burada günlük grafik görünür.</div>}
-      <MusteriReklamlari client={client} ay={ay} onVeri={setReklamlar} />
+      {donem > 1 ? <AylikGrafik aylar={donemV.aylar} secili={ay} eksik={0} /> : ozet && ozet.some(o => o.veriVar) && <AylikGrafik aylar={ozet} secili={ay} eksik={ozetEksik} />}
+      {donem > 1 ? (donemV.gunler.length > 0 && donemV.gunler.length <= 100 && <TakipciGrafik gunler={donemV.gunler} />) : tk.kayitVar ? <TakipciGrafik gunler={tk.gunler} /> : <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 14 }}>Takipçi hareketi (yeni / bırakan) her gece kaydedilir; ilk kayıttan sonra burada günlük grafik görünür.</div>}
+      <MusteriReklamlari client={client} ay={ay} adet={donem} onVeri={setReklamlar} />
       <div style={{ overflowX: "auto", border: `1px solid ${T.border}`, borderRadius: 12 }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, minWidth: 760 }}>
           <thead><tr style={{ background: T.bgSurface }}>{["", "Tarih", "Tür", "Açıklama", "Görüntülenme", "Erişim", "Beğeni", "Yorum", "Kaydetme", "Paylaşım"].map((b, i) => <th key={i} style={{ padding: "8px 8px", textAlign: i > 3 ? "right" : "left", color: T.textSecondary, fontSize: 11 }}>{b}</th>)}</tr></thead>
           <tbody>
-            {medya.length === 0 && <tr><td colSpan={10} style={{ padding: 14, color: T.textMuted }}>Bu ay paylaşım yok.</td></tr>}
-            {medya.map(x => <tr key={x.id} style={{ borderTop: `1px solid ${T.border}` }}>
-              <td style={{ padding: 6 }}>{x.gorsel ? <img src={x.gorsel} alt="" style={{ width: 40, height: 40, objectFit: "cover", borderRadius: 6 }} /> : null}</td>
+            {gMedya.length === 0 && <tr><td colSpan={10} style={{ padding: 14, color: T.textMuted }}>{donem === 1 ? "Bu ay" : "Bu dönemde"} paylaşım yok.</td></tr>}
+            {(tumListe ? gMedya : gMedya.slice(0, 50)).map(x => <tr key={x.id} style={{ borderTop: `1px solid ${T.border}` }}>
+              <td style={{ padding: 6 }}>{x.gorsel ? <img src={x.gorsel} alt="" loading="lazy" onError={e => { e.currentTarget.style.visibility = "hidden"; }} style={{ width: 40, height: 40, objectFit: "cover", borderRadius: 6 }} /> : null}</td>
               <td style={{ padding: 6, whiteSpace: "nowrap", color: T.textPrimary }}>{zamanYaz(x.zaman)}</td>
               <td style={{ padding: 6, color: T.textPrimary }}>{turAdi(x.tur)}</td>
               <td style={{ padding: 6, color: T.textMuted, maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{x.baglanti ? <a href={x.baglanti} target="_blank" rel="noreferrer" style={{ color: T.textMuted }}>{x.aciklama || "Paylaşımı aç"}</a> : x.aciklama}</td>
@@ -1313,8 +1339,18 @@ export function InstagramIstatistik({ client, currentStaff }) {
           </tbody>
         </table>
       </div>
+      {!tumListe && gMedya.length > 50 && <div style={{ marginTop: 10, textAlign: "center" }}><Btn onClick={() => setTumListe(true)}>Tümünü göster ({gMedya.length} paylaşım)</Btn></div>}
     </>}
   </div>;
+}
+
+// Dönem toplamları: [etiket, gösterilen, karşılaştırılan, önceki dönem]
+function donemKutulari({ aylar, onceki, hesap }) {
+  const topla = (l, k) => l && l.some(o => o[k] != null) ? l.reduce((s, o) => s + (Number(o[k]) || 0), 0) : null;
+  const t = (ad, k) => { const v = topla(aylar, k); return [ad, v, v, topla(onceki, k)]; };
+  const net = topla(aylar, "yeniTakipci") === null ? null : topla(aylar, "yeniTakipci") - (topla(aylar, "ayrilan") || 0);
+  return [["Takipçi", hesap.takipci ?? null], ["Yeni takipçi", topla(aylar, "yeniTakipci")], ["Bırakan", topla(aylar, "ayrilan")], ["Net değişim", net === null ? null : net],
+    t("Paylaşım", "paylasim"), t("Görüntülenme", "goruntulenme"), t("Erişim (aylar toplamı)", "erisim"), t("Beğeni", "begeni"), t("Yorum", "yorum"), t("Kaydetme", "kaydetme"), t("Paylaşım (gönderim)", "paylasimSayisi"), t("Profil ziyareti", "profil")];
 }
 
 // Takipçilerin aktif saatleri (Instagram, son 30 gün). Aynı hesap için oturumda bir kez sorulur.
@@ -1379,17 +1415,18 @@ export function AktifSaatler({ client, ig = "", ozet = false }) {
 
 // İzlenme karnesi: Instagram'ın öneride baktığı davranışlar, müşterinin kendi önceki aylarıyla karşılaştırılır
 // (genel geçer bir "iyi oran" yoktur, uydurulmaz). Oranlar gönderilerin kendi erişimine göredir.
-function IzlenmeKarnesi({ client, ig, ay, medya, ozet, eksik }) {
+function IzlenmeKarnesi({ client, ig, ay, medya, ozet, eksik, donem = null }) {
   const { yogun } = useAktifSaat(client.id, ig);
   const akis = medya.filter(x => x.tur !== "story");
   if (!akis.length) return null;
   const t = (k) => akis.reduce((s, x) => s + (Number(x[k]) || 0), 0);
   const erisim = t("erisim");
-  const onceki = (ozet || []).filter(o => o.veriVar && o.ay < ay && o.gonderiErisim > 0);
+  const onceki = (donem ? donem.onceki || [] : (ozet || []).filter(o => o.veriVar && o.ay < ay)).filter(o => o.gonderiErisim > 0);
   const oE = onceki.reduce((s, o) => s + o.gonderiErisim, 0), oOran = (k) => oE ? onceki.reduce((s, o) => s + (o[k] || 0), 0) / oE * 1000 : null;
   const oran = (k) => erisim ? t(k) / erisim * 1000 : null;
-  const [yil, ayNo] = ay.split("-").map(Number), gunSayisi = (y, m) => new Date(y, m, 0).getDate();
-  const gecen = ay === kacay(0) ? new Date().getDate() : gunSayisi(yil, ayNo);
+  const gunSayisi = (y, m) => new Date(y, m, 0).getDate();
+  const gecenGun = (a) => { const [y, m] = a.split("-").map(Number); return a === kacay(0) ? new Date().getDate() : gunSayisi(y, m); };
+  const gecen = donem ? donem.aylar.reduce((s, o) => s + gecenGun(o.ay), 0) : gecenGun(ay);
   const haftalik = medya.length / gecen * 7;
   const oGun = onceki.reduce((s, o) => { const [y, m] = o.ay.split("-").map(Number); return s + gunSayisi(y, m); }, 0);
   const izl = akis.filter(x => x.izlemeSn > 0), izlTop = izl.reduce((s, x) => s + (Number(x.goruntulenme) || 1), 0);
@@ -1404,13 +1441,13 @@ function IzlenmeKarnesi({ client, ig, ay, medya, ozet, eksik }) {
     yogun ? { ad: "Doğru saatte paylaşım", deger: `${denk}/${akis.length}`, birim: `paylaşım ${yogun.metin} arasında ya da 1 saat öncesinde`, ne: "Saat tek başına izlenme getirmez; iyi içeriğin ilk ilgisini hızlandırabilir. Önemli paylaşımları bu aralığa koyun." } : null,
   ].filter(Boolean);
   return <div style={{ border: `1px solid ${T.border}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
-    <div style={{ fontSize: 13, fontWeight: 700, color: T.textPrimary }}>🚀 İzlenme karnesi · {ayYaz(ay)}</div>
-    <div style={{ fontSize: 12, color: T.textMuted, margin: "4px 0 12px", lineHeight: 1.5 }}>Instagram'ın içeriği başkalarına önerirken baktığı davranışlar. Oklar bu müşterinin önceki aylarına göre{eksik > 0 ? " (önceki aylar hesaplanıyor)" : ""}. Reklam verilen paylaşımlar oranları düşürebilir.</div>
+    <div style={{ fontSize: 13, fontWeight: 700, color: T.textPrimary }}>🚀 İzlenme karnesi · {donem ? `${donem.aylar.length} ay` : ayYaz(ay)}</div>
+    <div style={{ fontSize: 12, color: T.textMuted, margin: "4px 0 12px", lineHeight: 1.5 }}>Instagram'ın içeriği başkalarına önerirken baktığı davranışlar. {donem ? (donem.onceki ? "Oklar bu müşterinin önceki aynı uzunluktaki dönemine göre" : "Dönemin ortalaması") : "Oklar bu müşterinin önceki aylarına göre"}{eksik > 0 ? " (önceki aylar hesaplanıyor)" : ""}. Reklam verilen paylaşımlar oranları düşürebilir.</div>
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(240px,100%),1fr))", gap: 10 }}>
       {satirlar.map(x => { const f = x.once > 0 && x.simdi !== null ? Math.round((x.simdi / x.once - 1) * 100) : null; return <div key={x.ad} style={{ background: T.bgInput, borderRadius: 10, padding: 12 }}>
         <div style={{ fontSize: 12, color: T.textSecondary }}>{x.ad}</div>
         <div style={{ marginTop: 3 }}><b style={{ fontSize: 19, color: T.textPrimary }}>{x.deger}</b> <span style={{ fontSize: 11.5, color: T.textMuted }}>{x.birim}</span></div>
-        {f !== null && <div style={{ fontSize: 11.5, fontWeight: 700, marginTop: 2, color: Math.abs(f) < 10 ? T.textMuted : f > 0 ? T.greenText : T.redText }}>{Math.abs(f) < 10 ? "• önceki aylarla aynı düzeyde" : `${f > 0 ? "▲ %" : "▼ %"}${Math.abs(f)} önceki aylara göre`}</div>}
+        {f !== null && <div style={{ fontSize: 11.5, fontWeight: 700, marginTop: 2, color: Math.abs(f) < 10 ? T.textMuted : f > 0 ? T.greenText : T.redText }}>{Math.abs(f) < 10 ? "• öncekiyle aynı düzeyde" : `${f > 0 ? "▲ %" : "▼ %"}${Math.abs(f)} ${donem ? "önceki döneme" : "önceki aylara"} göre`}</div>}
         <div style={{ fontSize: 11.5, color: T.textSecondary, marginTop: 6, lineHeight: 1.5 }}>{x.ne}</div>
       </div>; })}
     </div>
