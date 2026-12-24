@@ -456,9 +456,9 @@ async function istatistikOnbellekli(clientId, igId, ay, zorla = false, birincil 
     const [y, mo] = ay.split("-").map(Number);
     const bas = `${y}-${String(mo).padStart(2, "0")}-01`, son = new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10);
     const g = await db.oku(`ig_takipci_gunluk?client_id=eq.${clientId}&gun=gte.${bas}&gun=lte.${son}&select=gun,takipci,yeni,ayrilan&order=gun.asc`);
-    const yeni = g.reduce((s, x) => s + (x.yeni || 0), 0), ayrilan = g.reduce((s, x) => s + (x.ayrilan || 0), 0);
+    const yeni = g.reduce((s, x) => s + (x.yeni || 0), 0), ayrilan = g.some(x => x.ayrilan != null) ? g.reduce((s, x) => s + (x.ayrilan || 0), 0) : null;
     const ilk = g.find(x => x.takipci != null), sonT = [...g].reverse().find(x => x.takipci != null);
-    veri.takipci = { gunler: g, yeni, ayrilan, net: (ilk && sonT && ilk !== sonT) ? sonT.takipci - ilk.takipci : (yeni - ayrilan), baslangic: ilk?.takipci ?? null, bitis: sonT?.takipci ?? null, kayitVar: g.length > 0 };
+    veri.takipci = { gunler: g, yeni, ayrilan, net: (ilk && sonT && ilk !== sonT) ? sonT.takipci - ilk.takipci : (yeni - (ayrilan || 0)), baslangic: ilk?.takipci ?? null, bitis: sonT?.takipci ?? null, kayitVar: g.length > 0 };
   } catch (e) { veri.takipci = { kayitVar: false }; }
   try {
     // jsonb, \u0000 ve tek başına kalmış vekil (surrogate) karakterleri kabul etmez; açıklamalardaki emojileri temizle

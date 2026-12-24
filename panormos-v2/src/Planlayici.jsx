@@ -1065,7 +1065,9 @@ export function InstagramIstatistik({ client, currentStaff }) {
 
   const medya = veri?.medya || [];
   const top = (k) => medya.reduce((s, x) => s + (Number(x[k]) || 0), 0);
-  const tk = veri?.takipci || {};
+  // Instagram ayrılan sayısını vermediyse 0 değil, bilinmiyor (null) sayılır
+  const ayrilanVar = (g) => (g || []).some(x => x.ayrilan != null);
+  const tk = veri?.takipci ? { ...veri.takipci, ayrilan: ayrilanVar(veri.takipci.gunler) ? veri.takipci.ayrilan : null } : {};
   const buAyOz = (ozet || []).find(o => o.ay === ay), oncekiOz = (ozet || [])[(ozet || []).findIndex(o => o.ay === ay) - 1];
   const degisim = (k) => {
     if (!buAyOz?.veriVar || !oncekiOz?.veriVar) return null;
@@ -1121,7 +1123,7 @@ export function InstagramIstatistik({ client, currentStaff }) {
         { baslik: `${rSayi(erisim)} hesaba ulaşıldı`, metin: `Hesap bu ay toplam ${rSayi(goruntulenme)} görüntülenme aldı${yuzdeYaz(d("erisim"))}.`, renk: "#F25124" },
         reklamEtkisi ? { baslik: "Reklam ve keşfet etkisi", metin: `Ay içindeki ${medya.length} paylaşımın kendi erişimi ${rSayi(gonderiErisim)}; hesap geneli erişimin büyük bölümü reklamlar, keşfet ve hikâyelerden geldi.`, renk: "#E0A800" } : null,
         oran !== null ? { baslik: `Gönderi etkileşim oranı ${oranYaz(oran)}`, metin: `Gönderilere ulaşan her 100 hesaptan ${(oran < 1 ? oran.toFixed(2) : oran.toFixed(1)).replace(".", ",")} tanesi etkileşime girdi; toplam ${rSayi(etkilesim)} etkileşim${yuzdeYaz(d("etkilesim"))}.`, renk: "#2D5BFF" } : null,
-        tk.kayitVar ? { baslik: `${tk.net > 0 ? "+" : ""}${rSayi(tk.net)} net takipçi`, metin: `${rSayi(tk.yeni)} yeni takipçi kazanıldı, ${rSayi(tk.ayrilan)} kişi ayrıldı. Ay sonu takipçi sayısı ${rSayi(tk.bitis ?? veri?.hesap?.takipci)}.`, renk: "#22B07D" } : { baslik: `${rSayi(veri?.hesap?.takipci)} takipçi`, metin: `Hesabın güncel takipçi sayısı. Aylık takipçi kazanım ve kayıp analizi bir sonraki raporda yer alacak.`, renk: "#22B07D" },
+        tk.kayitVar ? { baslik: `${tk.net > 0 ? "+" : ""}${rSayi(tk.net)} net takipçi`, metin: `${rSayi(tk.yeni)} yeni takipçi kazanıldı, ${tk.ayrilan === null ? "ayrılanlar düşülünce net değişim " + (tk.net > 0 ? "+" : "") + rSayi(tk.net) : rSayi(tk.ayrilan) + " kişi ayrıldı"}. Ay sonu takipçi sayısı ${rSayi(tk.bitis ?? veri?.hesap?.takipci)}.`, renk: "#22B07D" } : { baslik: `${rSayi(veri?.hesap?.takipci)} takipçi`, metin: `Hesabın güncel takipçi sayısı. Aylık takipçi kazanım ve kayıp analizi bir sonraki raporda yer alacak.`, renk: "#22B07D" },
         enIyi[0] ? { baslik: "En çok izlenen içerik", metin: `${turAdi(enIyi[0].tur)} · ${zamanYaz(enIyi[0].zaman).split(" · ")[0]} · ${rSayi(enIyi[0].goruntulenme)} görüntülenme, ${rSayi(enIyi[0].begeni)} beğeni.`, renk: "#7B3FF2" } : null,
         enIyiTur && turler.length > 1 ? { baslik: `En verimli format: ${turAdi(enIyiTur.t)}`, metin: `${enIyiTur.adet} paylaşımda ortalama ${rSayi(enIyiTur.ort)} görüntülenme.`, renk: "#FF2E88" } : null,
         enIyiGun && gunler.length > 1 && enIyiGun.adet > 1 ? { baslik: `En iyi gün: ${enIyiGun.g}`, metin: `${enIyiGun.g} günü yapılan ${enIyiGun.adet} paylaşım ortalama ${rSayi(enIyiGun.ort)} görüntülenme aldı.`, renk: "#E0A800" } : null,
@@ -1197,7 +1199,9 @@ export function InstagramIstatistik({ client, currentStaff }) {
         setDonemBekle("Paylaşımlar toplanıyor…");
         const ayVerileri = await Promise.all(aylar.map(o => panelFetch(`/.netlify/functions/planlayici?islem=istatistik&client=${client.id}&ay=${o.ay}${hesapParam}`).then(r => r.ok ? r.json() : null).catch(() => null)));
         if (kapandi) return;
-        const sonuc = { aylar, onceki: null, medya: ayVerileri.flatMap(v => v?.medya || []).sort((x, y) => new Date(y.zaman) - new Date(x.zaman)), hesap: ayVerileri.map(v => v?.hesap).filter(Boolean).pop() || {}, gunler: ayVerileri.flatMap(v => v?.takipci?.gunler || []), eksikAy: donem - aylar.length + ayVerileri.filter(v => !v).length };
+        const gunler = ayVerileri.flatMap(v => v?.takipci?.gunler || []);
+        if (!ayrilanVar(gunler)) aylar.forEach(o => { o.ayrilan = null; });
+        const sonuc = { aylar, onceki: null, medya: ayVerileri.flatMap(v => v?.medya || []).sort((x, y) => new Date(y.zaman) - new Date(x.zaman)), hesap: ayVerileri.map(v => v?.hesap).filter(Boolean).pop() || {}, gunler, eksikAy: donem - aylar.length + ayVerileri.filter(v => !v).length };
         setDonemV(sonuc); setDonemBekle("");
         // Önceki aynı uzunluktaki dönem (sunucu en çok 12 ay verir: 3 ve 6 aylıkta karşılaştırılabilir)
         if (donem <= 6 && aylar.length === donem) {
@@ -1226,7 +1230,7 @@ export function InstagramIstatistik({ client, currentStaff }) {
       const profilVar = aylar.some(o => o.profil != null), profil = T_("profil");
       const takipciAylar = aylar.filter(o => o.takipci != null);
       const ilkTakipci = takipciAylar[0]?.takipci ?? null, sonTakipci = hesapBilgi.takipci ?? takipciAylar[takipciAylar.length - 1]?.takipci ?? null;
-      const yeniVar = aylar.some(o => o.yeniTakipci != null), yeni = T_("yeniTakipci"), ayrilan = T_("ayrilan");
+      const yeniVar = aylar.some(o => o.yeniTakipci != null), yeni = T_("yeniTakipci"), ayrilan = aylar.some(o => o.ayrilan != null) ? T_("ayrilan") : null;
       const ort = (x) => Math.round(x / aylar.length);
       const enIyiAy = [...aylar].sort((a, b) => (b.goruntulenme || 0) - (a.goruntulenme || 0))[0];
       const enCokEtk = [...aylar].sort((a, b) => (b.etkilesim || 0) - (a.etkilesim || 0))[0];
@@ -1315,7 +1319,7 @@ export function InstagramIstatistik({ client, currentStaff }) {
     {veri && !veri.bagli && <div style={{ fontSize: 13, color: T.textSecondary, padding: 16, background: T.bgInput, borderRadius: 12 }}>Bu müşterinin Instagram hesabı henüz bağlı değil. Paylaşım Planlayıcı → Instagram hesapları sekmesinden bağlayın.</div>}
     {veri?.bagli && (donem === 1 || donemV) && <>
       <div style={{ fontSize: 12, color: T.textSecondary, marginBottom: 10 }}>@{veri.hesap?.kullanici} · {donem === 1 ? ayYaz(ay) : `${ayYaz(donemV.aylar[0].ay)} – ${ayYaz(donemV.aylar[donemV.aylar.length - 1].ay)}`}{donem > 1 && donemV.eksikAy > 0 ? " · bazı ayların verisi alınamadı" : ""}{donem > 1 && donemV.onceki ? ` · oklar önceki ${donem} aya göre` : ""}</div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10, marginBottom: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(auto-fit,minmax(${donem > 1 ? 170 : 140}px,1fr))`, gap: 10, marginBottom: 16 }}>
         {donem > 1 ? donemKutulari(donemV).map(([l, v, sm, on]) => { const f = on > 0 && sm != null ? Math.round((sm / on - 1) * 100) : null; return <StatCard key={l} label={l} value={sayiYaz(v)} sub={f !== null ? <span style={{ color: f > 0 ? T.greenText : f < 0 ? T.redText : T.textMuted, fontWeight: 700 }}>{f > 0 ? "▲ +" : f < 0 ? "▼ " : "• "}{f}% önceki {donem} aya göre</span> : undefined} />; }) : ozet_.map(([l, v]) => { const d = okYazi(degisim(DEGISIM_ANAHTARI[l])); return <StatCard key={l} label={l} value={sayiYaz(v)} sub={d ? <span style={{ color: d.renk, fontWeight: 700 }}>{d.metin}</span> : (buAyOz && !oncekiOz?.veriVar && ozetEksik > 0 ? "önceki ay hesaplanıyor…" : undefined)} />; })}
       </div>
       <AktifSaatler client={client} ig={hesap} />
@@ -1345,11 +1349,17 @@ export function InstagramIstatistik({ client, currentStaff }) {
 }
 
 // Dönem toplamları: [etiket, gösterilen, karşılaştırılan, önceki dönem]
-function donemKutulari({ aylar, onceki, hesap }) {
+function donemKutulari({ aylar, onceki, hesap, gunler }) {
   const topla = (l, k) => l && l.some(o => o[k] != null) ? l.reduce((s, o) => s + (Number(o[k]) || 0), 0) : null;
   const t = (ad, k) => { const v = topla(aylar, k); return [ad, v, v, topla(onceki, k)]; };
-  const net = topla(aylar, "yeniTakipci") === null ? null : topla(aylar, "yeniTakipci") - (topla(aylar, "ayrilan") || 0);
-  return [["Takipçi", hesap.takipci ?? null], ["Yeni takipçi", topla(aylar, "yeniTakipci")], ["Bırakan", topla(aylar, "ayrilan")], ["Net değişim", net === null ? null : net],
+  // Net değişim günlük arşivdeki ilk ve son toplamdan (arşiv dönemden kısaysa başladığı gün yazılır)
+  const kayit = gunler.filter(g => g.takipci != null).sort((a, b) => a.gun.localeCompare(b.gun));
+  const net = kayit.length > 1 ? kayit[kayit.length - 1].takipci - kayit[0].takipci : null;
+  // Arşiv dönemden sonra başladıysa etikete başlangıç günü yazılır
+  const bas = (ad, g) => g && g.slice(0, 7) > aylar[0].ay || (g && Number(g.slice(8, 10)) > 1) ? `${ad} (${g.slice(8, 10)}.${g.slice(5, 7)} sonrası)` : ad;
+  const netAd = bas("Net değişim", net !== null ? kayit[0].gun : null);
+  const yeniAd = bas("Yeni takipçi", gunler.filter(g => g.yeni != null).map(g => g.gun).sort()[0]);
+  return [["Takipçi", hesap.takipci ?? null], [yeniAd, topla(aylar, "yeniTakipci")], ["Bırakan", topla(aylar, "ayrilan")], [netAd, net],
     t("Paylaşım", "paylasim"), t("Görüntülenme", "goruntulenme"), t("Erişim (aylar toplamı)", "erisim"), t("Beğeni", "begeni"), t("Yorum", "yorum"), t("Kaydetme", "kaydetme"), t("Paylaşım (gönderim)", "paylasimSayisi"), t("Profil ziyareti", "profil")];
 }
 
