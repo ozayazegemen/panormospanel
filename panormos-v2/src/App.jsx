@@ -3,7 +3,7 @@ import PortfolyoPage from "./Portfolyo.jsx";
 import QrMenu from "./QrMenu.jsx";
 import QrMenuPage from "./QrMenuPanel.jsx";
 import Kartvizit, { EkipSayfasi } from "./Kartvizit.jsx";
-import KartvizitPage from "./KartvizitPanel.jsx";
+import KartvizitPage, { gorselYukle } from "./KartvizitPanel.jsx";
 import PlanlayiciPage, { InstagramIstatistik, StudyoPage, AktifSaatler } from "./Planlayici.jsx";
 import ReklamlarPage from "./Reklamlar.jsx";
 import RaporlarPage from "./Raporlar.jsx";
@@ -1482,6 +1482,59 @@ function Avatar({initials,color,size=36}) {
   return <div style={{width:size,height:size,borderRadius:"50%",flexShrink:0,background:`${color}22`,border:`1.5px solid ${color}55`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:size*0.32,fontWeight:600,color,letterSpacing:"0.02em"}}>{initials}</div>;
 }
 
+// Müşterinin yuvarlak simgesi: logosu varsa logo, yoksa (ya da açılmazsa) baş harfleri
+function MusteriSimge({ client, size = 38, dolu = false, bos = "" }) {
+  const logo = client?.logoUrl || "";
+  const [bozuk, setBozuk] = useState("");
+  if (logo && bozuk !== logo) return <div style={{ width: size, height: size, borderRadius: "50%", flexShrink: 0, background: "#fff", border: `1px solid ${T.border}`, overflow: "hidden", boxSizing: "border-box" }}>
+    <img src={logo} alt="" onError={() => setBozuk(logo)} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+  </div>;
+  const renk = client?.accentColor || "#EC4899";
+  if (!dolu) return <Avatar initials={client?.initials || bos} color={renk} size={size} />;
+  return <div style={{ width: size, height: size, borderRadius: "50%", background: renk, display: "flex", alignItems: "center", justifyContent: "center", fontSize: size * 0.35, fontWeight: 700, color: "#fff", flexShrink: 0 }}>{client?.initials || bos}</div>;
+}
+
+const LOGO_TURLERI = ["image/png", "image/jpeg", "image/webp"];
+async function musteriLogoKaydet(client, dosya, setClients) {
+  try {
+    if (dosya && !LOGO_TURLERI.includes(dosya.type)) throw new Error("Logo PNG, JPG ya da WEBP olmalı.");
+    const adres = dosya ? await gorselYukle(dosya, `musteri-logo/${client.id}`, 512) : null;
+    const { data, error } = await supabase.from("clients").update({ logo_url: adres }).eq("id", client.id).select("id");
+    if (error) throw error;
+    if (!data?.length) throw new Error("Bu müşteriyi değiştirme yetkiniz yok.");
+    setClients(cs => cs.map(c => c.id === client.id ? { ...c, logoUrl: adres || "" } : c));
+  } catch (e) { swalAlert("Logo kaydedilemedi: " + (e.message || e)); }
+}
+
+// Müşteri listesindeki simge: logosu olmayanın yuvarlağına basınca logo seçilir
+function LogoSimge({ client, setClients, yetkili, size = 40 }) {
+  const [yukleniyor, setYukleniyor] = useState(false);
+  if (client.logoUrl || !yetkili) return <MusteriSimge client={client} size={size} />;
+  return <label onClick={e => e.stopPropagation()} title="Logo yükle" aria-label={`${client.name}: logo yükle`} style={{ position: "relative", cursor: "pointer", flexShrink: 0, opacity: yukleniyor ? 0.5 : 1 }}>
+    <MusteriSimge client={client} size={size} />
+    <span style={{ position: "absolute", right: -3, bottom: -3, width: 17, height: 17, borderRadius: "50%", background: "#F25124", color: "#fff", fontSize: 13, fontWeight: 700, lineHeight: "16px", textAlign: "center" }}>{yukleniyor ? "…" : "+"}</span>
+    <input type="file" accept={LOGO_TURLERI.join(",")} disabled={yukleniyor} style={{ display: "none" }} onChange={async e => {
+      const d = e.target.files?.[0]; e.target.value = ""; if (!d) return;
+      setYukleniyor(true); await musteriLogoKaydet(client, d, setClients); setYukleniyor(false);
+    }} />
+  </label>;
+}
+
+// Müşteri düzenleme penceresindeki logo satırı: seçince hemen kaydolur
+function LogoAlani({ client, setClients }) {
+  const [mesgul, setMesgul] = useState(false);
+  if (!client) return null;
+  const kaydet = async (d) => { setMesgul(true); await musteriLogoKaydet(client, d, setClients); setMesgul(false); };
+  const dugme = { fontSize: 12.5, fontWeight: 600, padding: "8px 14px", borderRadius: 8, border: `1px solid ${T.border}`, background: T.bgInput, color: T.textPrimary, cursor: "pointer" };
+  return <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
+    <MusteriSimge client={client} size={64} />
+    <label style={{ ...dugme, opacity: mesgul ? 0.5 : 1 }}>{mesgul ? "Kaydediliyor…" : client.logoUrl ? "Logoyu değiştir" : "Logo yükle"}
+      <input type="file" accept={LOGO_TURLERI.join(",")} disabled={mesgul} style={{ display: "none" }} onChange={e => { const d = e.target.files?.[0]; e.target.value = ""; if (d) kaydet(d); }} />
+    </label>
+    {client.logoUrl && <button type="button" disabled={mesgul} onClick={() => kaydet(null)} style={dugme}>Logoyu kaldır</button>}
+  </div>;
+}
+
 function Card({children,style={},onClick,hover=false}) {
   const [hov,setHov]=useState(false);
   return <div onClick={onClick} onMouseEnter={()=>setHov(true)} onMouseLeave={()=>setHov(false)} style={{background:hov&&hover?T.bgCardHover:T.bgCard,border:`1.5px solid ${T.cardBorder}`,borderRadius:18,boxShadow:T.shadow,transform:hov&&hover?"translate(-2px,-2px)":"none",transition:"all 0.15s ease",cursor:onClick?"pointer":"default",...style}}>{children}</div>;
@@ -1736,7 +1789,7 @@ function ClientsPage({clients,setClients,allClients,perms,currentStaff}) {
             borderRadius:isOpen?"12px 12px 0 0":12, cursor:"pointer",
             transition:"all 0.15s ease", borderLeft:`3px solid ${client.accentColor}`,
           }}>
-            <Avatar initials={client.initials} color={client.accentColor} size={40} />
+            <LogoSimge client={client} setClients={setClients} yetkili={perms.manageClients} />
             <div style={{flex:1,minWidth:0}}>
               <div style={{fontSize:14,fontWeight:600,color:T.textPrimary}}>{client.name}</div>
               <div style={{fontSize:12,color:T.textMuted,marginTop:2}}>{client.category} • {client.phone}</div>
@@ -1826,6 +1879,7 @@ function ClientsPage({clients,setClients,allClients,perms,currentStaff}) {
     </Modal>}
 
     {modal==="editClient"&&<Modal title="Müşteri Bilgilerini Düzenle" onClose={()=>setModal(null)}>
+      <LogoAlani client={clients.find(c=>c.id===form.id)} setClients={setClients} />
       <FormField label="İşletme adı"><Input placeholder="Örn: Lezzet Durağı" value={form.name||""} onChange={e=>setForm(f=>({...f,name:e.target.value}))} /></FormField>
       <FormField label="Kategori"><Input placeholder="Örn: Restoran & Cafe" value={form.category||""} onChange={e=>setForm(f=>({...f,category:e.target.value}))} /></FormField>
       <FormField label="📱 Sosyal Medya Adı"><Input placeholder="Örn: @lezzetduragi" value={form.socialMedia||""} onChange={e=>setForm(f=>({...f,socialMedia:e.target.value}))} /></FormField>
@@ -5116,7 +5170,7 @@ function ReportsPage({ clients, perms }) {
         <button onClick={() => setSelClient(null)} style={{ background: "none", border: "none", color: T.textMuted, cursor: "pointer", fontSize: 13, marginBottom: 14 }}>← Tüm müşteriler</button>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20, flexWrap: "wrap", gap: 12 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <Avatar initials={c?.initials} color={c?.accentColor} size={44} />
+            <MusteriSimge client={c} size={44} />
             <div><div style={{ fontSize: 18, fontWeight: 700, color: T.textPrimary }}>{c?.name}</div><div style={{ fontSize: 12, color: T.textMuted }}>{list.length} aylık rapor</div></div>
           </div>
           <Btn variant="primary" onClick={() => { setForm({ client_id: selClient, month_ref: monthOptions()[0] }); setModal(true); }}>+ Yeni Ay Ekle</Btn>
@@ -5208,7 +5262,7 @@ function ReportsPage({ clients, perms }) {
             const hasThisMonth = reports.find(r => r.client_id === w.c.id && r.month_ref === nowRef);
             return (
               <div key={w.c.id} onClick={() => setSelClient(w.c.id)} style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 18px", background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: 12, cursor: "pointer", borderLeft: `3px solid ${w.c.accentColor}` }}>
-                <Avatar initials={w.c.initials} color={w.c.accentColor} size={38} />
+                <MusteriSimge client={w.c} size={38} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 14, fontWeight: 600, color: T.textPrimary }}>{w.c.name}</div>
                   <div style={{ fontSize: 11, color: T.textMuted }}>{w.count > 0 ? `${w.count} rapor · son: ${monthLabel(w.last?.month_ref)}` : "Henüz rapor yok"}</div>
@@ -5486,7 +5540,7 @@ function CalendarPage({clients, staff, setPage}) {
                     const done = s.status === "done";
                     return (
                       <div key={s.id} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 14px",background:done?"rgba(16,185,129,0.1)":"rgba(236,72,153,0.1)",borderRadius:10,borderLeft:`3px solid ${c?.accentColor||"#EC4899"}`}}>
-                        <div style={{width:38,height:38,borderRadius:"50%",background:c?.accentColor||"#EC4899",display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700,color:"#fff",flexShrink:0}}>{c?.initials||"📷"}</div>
+                        <MusteriSimge client={c} dolu bos="📷" />
                         <div style={{flex:1,minWidth:0}}>
                           <div style={{fontSize:14,fontWeight:600,color:T.textPrimary}}>{c?.name||"—"}</div>
                           <div style={{fontSize:11,color:T.textMuted}}>{[s.title, s.location && "📍 "+s.location, staffName(s.assigned_to) && "👤 "+staffName(s.assigned_to)].filter(Boolean).join(" · ")}</div>
@@ -5510,7 +5564,7 @@ function CalendarPage({clients, staff, setPage}) {
                 <div style={{display:"flex",flexDirection:"column",gap:8}}>
                   {selTaskShoots.map((x,xi)=>(
                     <div key={xi} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 14px",background:"rgba(168,85,247,0.12)",borderRadius:10,borderLeft:`3px solid #A855F7`}}>
-                      <div style={{width:38,height:38,borderRadius:"50%",background:x.client.accentColor,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700,color:"#fff",flexShrink:0}}>{x.client.initials}</div>
+                      <MusteriSimge client={x.client} dolu />
                       <div style={{flex:1,minWidth:0}}>
                         <div style={{fontSize:14,fontWeight:600,color:T.textPrimary}}>{x.client.name}</div>
                         <div style={{fontSize:11,color:T.textMuted}}>{x.title || "Ek çekim"}</div>
@@ -6232,7 +6286,7 @@ function DashboardPage({clients, staff, tasks, setPage, perms, allClients, allSt
         </div>
         {kesilecekler.map(x => (
           <div key={x.client.id + x.monthRef} style={{display:"flex",alignItems:"center",gap:12,padding:"8px 0",borderTop:`1px solid ${T.border}`}}>
-            <div style={{width:30,height:30,borderRadius:"50%",background:x.client.accentColor,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700,color:"#fff",flexShrink:0}}>{x.client.initials}</div>
+            <MusteriSimge client={x.client} size={30} dolu />
             <div style={{flex:1,minWidth:0}}>
               <div style={{fontSize:13,fontWeight:600,color:T.textPrimary,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{x.client.name}</div>
               <div style={{fontSize:11.5,color:T.textMuted}}>Fatura günü: {new Date(x.date+"T00:00:00").toLocaleDateString("tr-TR")}{x.client.monthlyFee ? ` · ${fmtMoney(x.client.monthlyFee)}` : ""}</div>
@@ -11631,7 +11685,7 @@ function AccountingCari({ clients, autoAdd = false }) {
             return (
               <div key={cs.client.id} style={{ background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: 12, overflow: "hidden" }}>
                 <div onClick={() => setExpanded(isOpen ? null : cs.client.id)} style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 18px", cursor: "pointer", borderLeft: `3px solid ${cs.client.accentColor}` }}>
-                  <div style={{ width: 38, height: 38, borderRadius: "50%", background: cs.client.accentColor, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700, color: "#fff", flexShrink: 0 }}>{cs.client.initials}</div>
+                  <MusteriSimge client={cs.client} dolu />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 14, fontWeight: 600, color: T.textPrimary }}>{cs.client.name}{cs.client._emlak && <span style={{ marginLeft: 6, fontSize: 10, background: "rgba(14,165,233,0.15)", color: T.indigoText, borderRadius: 4, padding: "1px 6px", fontWeight: 600 }}>Emlak Panelim</span>}{cs.client._departed && <span style={{ marginLeft: 6, fontSize: 10, background: T.bgInput, color: T.textMuted, borderRadius: 4, padding: "1px 5px", fontWeight: 500 }}>Ayrıldı</span>}</div>
                     <div style={{ fontSize: 11, color: T.textMuted }}>Aylık {fmtMoney(cs.client.monthlyFee)} · Tahsil edilen {fmtMoney(cs.totalPaid)}{cs.unpaidMonths.length > 0 ? ` · ${cs.unpaidMonths.length} ay ödenmemiş` : ""}</div>
@@ -12817,7 +12871,7 @@ async function loadAllData() {
   const socialRaw = (clientsRaw || []).filter(c => c.source !== 'emlakpanelim');
   const clients = socialRaw.filter(c => !c.deleted_at).map(c => ({
     id: c.id, name: c.name, category: c.category || "", initials: c.initials || "",
-    accentColor: c.accent_color || "#6366F1", igUserId: c.ig_user_id || null, phone: c.phone || "", email: c.email || "", address: c.address || "",
+    accentColor: c.accent_color || "#6366F1", logoUrl: c.logo_url || "", igUserId: c.ig_user_id || null, phone: c.phone || "", email: c.email || "", address: c.address || "",
     city: c.city || "", district: c.district || "", taxNumber: c.tax_number || "", taxOffice: c.tax_office || "",
     socialMedia: c.social_media || "", socialPassword: sifreOf[c.id] || "", defaultAssignee: c.default_assignee || null, description: c.description || "", setupChecklist: c.setup_checklist || {}, monthlyPostQuota: c.monthly_post_quota || 0, quotaDetail: c.quota_detail || {},
     platforms: c.platforms || [], publishDays: c.publish_days || [], shootDays: c.shoot_days || [],

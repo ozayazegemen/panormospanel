@@ -55,7 +55,7 @@ async function kucult(dosya, enBuyuk) {
     return blob ? new File([blob], png ? "gorsel.png" : "gorsel.jpg", { type: blob.type }) : dosya;
   } finally { URL.revokeObjectURL(adres); }
 }
-async function gorselYukle(dosya, kartId, enBuyuk = 1400) {
+export async function gorselYukle(dosya, kartId, enBuyuk = 1400) {
   const hazir = await kucult(dosya, enBuyuk);
   const uzanti = (hazir.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "");
   const yol = `${kartId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${uzanti}`;
