@@ -679,7 +679,7 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
 }
 
 // ─────────────────────────────────────────────
-// Görsel Stüdyosu (menüdeki Tasarım Stüdyosu sayfası): Nano Banana (Gemini), ChatGPT (OpenAI),
+// Görsel Stüdyosu (menüdeki AI Stüdyo sayfası): Nano Banana (Gemini), ChatGPT (OpenAI),
 // Higgsfield Soul (görsel) ve Kling (görselden video). Logo / fotoğraf yüklenip referans verilir,
 // üretilen görsel canlandırılabilir; sonuçlar müşterinin Medya'sına kaydedilir (client-media deposu).
 // ─────────────────────────────────────────────
@@ -693,14 +693,88 @@ const SAGLAYICI_IPUCU = {
 const MUSTERI_DEPO = "client-media";
 const boyutYaz = (b) => b ? (b / 1048576).toFixed(2) + " MB" : "";
 
-// Tasarım Stüdyosu sayfası: müşteri seçilir, üretilenler o müşterinin Medya'sına kaydedilir
-export function StudyoPage({ clients, setClients, currentStaff }) {
+// AI Stüdyo sayfası: müşteri seçilir; görsel/video üretimi ve içerik asistanı o müşteri için çalışır
+export function StudyoPage({ clients, setClients, currentStaff, Asistan }) {
   const [id, setId] = useState("");
+  const [bolum, setBolum] = useState("uretim");
   const client = (clients || []).find(c => c.id === id);
   return <div style={{ maxWidth: 1000 }}>
     <FormField label="Müşteri"><Select value={id} onChange={e => setId(e.target.value)}><option value="">Müşteri seçin</option>{(clients || []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></FormField>
-    {client ? <GorselStudyosu key={client.id} client={client} currentStaff={currentStaff} setClients={setClients} />
-      : <div style={{ fontSize: 13.5, color: T.textMuted, padding: 16, background: T.bgInput, borderRadius: 12 }}>Görsel ya da video üretmek için önce müşteriyi seçin. Ürettikleriniz o müşterinin medyasına kaydedilir.</div>}
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
+      {[["uretim", "🎨 Görsel ve video"], ["asistan", "✨ Asistan"]].map(([k, l]) => <Btn key={k} variant={bolum === k ? "primary" : "ghost"} onClick={() => setBolum(k)}>{l}</Btn>)}
+    </div>
+    {client ? <>{/* İkisi de açık kalır: bölüm değiştirince yazışma ve üretim kaybolmaz */}
+      <div style={{ display: bolum === "uretim" ? "block" : "none" }}><GorselStudyosu key={client.id} client={client} currentStaff={currentStaff} setClients={setClients} /></div>
+      <div style={{ display: bolum === "asistan" ? "block" : "none" }}><Asistan key={client.id} client={client} /></div>
+    </> : <div style={{ fontSize: 13.5, color: T.textMuted, padding: 16, background: T.bgInput, borderRadius: 12 }}>Önce müşteriyi seçin. Ürettiğiniz görsel ve videolar o müşterinin medyasına kaydedilir, asistan o müşteri için yazar.</div>}
+  </div>;
+}
+
+// Müşteri kartı → Paylaşımlar: planlayıcıdan çıkan paylaşımlar, gerçek paylaşım tarihi ve saatiyle.
+// Ayrı kayıt tutulmaz, doğrudan planlayıcının kendi kayıtları okunur; yeni paylaşım çıkınca kendiliğinden eklenir.
+export function PlanlayiciPaylasimlari({ client }) {
+  const [liste, setListe] = useState(null);
+  const [hata, setHata] = useState("");
+  const [bag, setBag] = useState(null);
+  const [adet, setAdet] = useState(20);
+  const [resim, setResim] = useState({}); // depo yolu → bağlantı ("" = açılamadı)
+  useEffect(() => {
+    let iptal = false;
+    const al = async () => {
+      const { data, error } = await supabase.from("planli_paylasimlar").select("id,ig_user_id,icerik_turu,aciklama,dosyalar,zaman,paylasildi_at,baglanti")
+        .eq("client_id", client.id).eq("durum", "paylasildi").order("zaman", { ascending: false }).limit(1000);
+      if (iptal) return;
+      if (error) { setHata(error.message); return; }
+      setHata(""); setListe((data || []).sort((a, b) => new Date(b.paylasildi_at || b.zaman) - new Date(a.paylasildi_at || a.zaman)));
+    };
+    al(); const t = setInterval(al, 60000);
+    supabase.from("clients").select("id,ig_user_id,ig_kullanici_adi,ig_ek_hesaplar").eq("id", client.id).maybeSingle().then(({ data }) => { if (!iptal) setBag(data || null); });
+    return () => { iptal = true; clearInterval(t); };
+  }, [client.id]);
+  const gorunen = (liste || []).slice(0, adet);
+  const resimYolu = (p) => { const d = (p.dosyalar || [])[0]; return d ? d.kapak || (d.tur === "video" ? "" : d.yol) || "" : ""; };
+  const yollar = [...new Set(gorunen.map(resimYolu).filter(Boolean))].join("|");
+  useEffect(() => {
+    const eksik = yollar.split("|").filter(y => y && resim[y] === undefined);
+    if (!eksik.length) return;
+    let iptal = false;
+    supabase.storage.from("planlayici").createSignedUrls(eksik, 3600).then(({ data }) => {
+      if (iptal) return;
+      const m = Object.fromEntries(eksik.map(y => [y, ""])); (data || []).forEach(x => { if (x.path && x.signedUrl) m[x.path] = x.signedUrl; });
+      setResim(o => ({ ...o, ...m }));
+    }).catch(() => {});
+    return () => { iptal = true; };
+  }, [yollar]);
+
+  if (hata) return <div style={{ fontSize: 13, color: T.redText, padding: 14 }}>Paylaşımlar okunamadı: {hata}</div>;
+  if (!liste) return <div style={{ fontSize: 13, color: T.textMuted, padding: 14 }}>Yükleniyor…</div>;
+  if (!liste.length) return <div style={{ textAlign: "center", padding: "30px 0", color: T.textMuted, fontSize: 13 }}>Planlayıcıdan henüz paylaşım çıkmadı. Çıkınca burada kendiliğinden görünür.</div>;
+  const ayAdi = (z) => { const d = new Date(z); return `${AYLAR[d.getMonth()]} ${d.getFullYear()}`; };
+  const cokHesap = musteriHesaplari(bag).length > 1;
+  let sonAy = "";
+  return <div>
+    {gorunen.map(p => {
+      const z = p.paylasildi_at || p.zaman, d = new Date(z), ay = ayAdi(z), yeniAy = ay !== sonAy; sonAy = ay;
+      const tur = TURLER.find(t => t.id === p.icerik_turu), src = resim[resimYolu(p)];
+      return <div key={p.id}>
+        {yeniAy && <div style={{ fontSize: 12.5, fontWeight: 700, color: T.textSecondary, margin: "14px 0 8px" }}>{ay} · {liste.filter(x => ayAdi(x.paylasildi_at || x.zaman) === ay).length} paylaşım</div>}
+        <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "10px 14px", marginBottom: 8, background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: 10, flexWrap: "wrap" }}>
+          <div style={{ width: 44, height: 56, borderRadius: 8, background: T.bgInput, overflow: "hidden", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20 }}>
+            {src ? <img src={src} alt="" loading="lazy" onError={() => setResim(o => ({ ...o, [resimYolu(p)]: "" }))} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : tur?.ikon}
+          </div>
+          <div style={{ minWidth: 150 }}>
+            <div style={{ fontSize: 13.5, fontWeight: 700, color: T.textPrimary }}>{d.toLocaleDateString("tr-TR", { day: "numeric", month: "long", weekday: "long" })}</div>
+            <div style={{ fontSize: 13, color: T.textSecondary, marginTop: 2 }}>Saat {yerelSaat(z)}</div>
+          </div>
+          <div style={{ flex: 1, minWidth: 160 }}>
+            <div style={{ fontSize: 12.5, fontWeight: 600, color: T.textPrimary }}>{tur?.label || turAdi(p.icerik_turu)}{cokHesap && <span style={{ color: T.textMuted, fontWeight: 500 }}> · {hesapAdi(bag, p.ig_user_id)}</span>}</div>
+            {p.aciklama && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{p.aciklama}</div>}
+          </div>
+          {p.baglanti && <Btn onClick={() => window.open(p.baglanti, "_blank")} style={{ fontSize: 11.5, padding: "6px 11px" }}>Instagram'da aç</Btn>}
+        </div>
+      </div>;
+    })}
+    {liste.length > adet && <Btn onClick={() => setAdet(a => a + 20)}>Daha eskileri göster ({liste.length - adet})</Btn>}
   </div>;
 }
 

@@ -4,7 +4,7 @@ import QrMenu from "./QrMenu.jsx";
 import QrMenuPage from "./QrMenuPanel.jsx";
 import Kartvizit, { EkipSayfasi } from "./Kartvizit.jsx";
 import KartvizitPage, { gorselYukle } from "./KartvizitPanel.jsx";
-import PlanlayiciPage, { InstagramIstatistik, StudyoPage, AktifSaatler } from "./Planlayici.jsx";
+import PlanlayiciPage, { InstagramIstatistik, StudyoPage, AktifSaatler, PlanlayiciPaylasimlari } from "./Planlayici.jsx";
 import ReklamlarPage from "./Reklamlar.jsx";
 import RaporlarPage from "./Raporlar.jsx";
 import OnayPage, { useOnay } from "./Onay.jsx";
@@ -492,179 +492,6 @@ function weekdayIndexOf(dayName) {
   return IDX[map[lower] || (dayName || "").trim()];
 }
 
-// Müşteriye özel takvim (paylaşım/çekim günleri + paylaşımlar)
-function ClientCalendar({ client }) {
-  const today = new Date();
-  const [viewYear, setViewYear] = useState(today.getFullYear());
-  const [viewMonth, setViewMonth] = useState(today.getMonth());
-  const [selectedDay, setSelectedDay] = useState(null);
-
-  const cells = getMonthGrid(viewYear, viewMonth);
-  const publishIdx = (client.publishDays || []).map(weekdayIndexOf).filter(i => i !== undefined);
-  const shootIdx = (client.shootDays || []).map(weekdayIndexOf).filter(i => i !== undefined);
-  const publishTimes = client.publishTimes || [];
-
-  // Paylaşımları tarihe göre grupla (YYYY-MM-DD veya gün formatı)
-  const postsByDate = {};
-  (client.posts || []).forEach(p => {
-    if (p.date) postsByDate[p.date] = (postsByDate[p.date] || []).concat(p);
-  });
-
-  // Gerçekleşen paylaşımları (görevden) tarihe göre grupla
-  const publishesByDate = {};
-  (client.publishesList || []).forEach(p => {
-    if (p.publishedAt) {
-      const d = new Date(p.publishedAt);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-      publishesByDate[key] = (publishesByDate[key] || []).concat(p);
-    }
-  });
-
-  const goPrev = () => { if (viewMonth === 0) { setViewMonth(11); setViewYear(y => y - 1); } else setViewMonth(m => m - 1); };
-  const goNext = () => { if (viewMonth === 11) { setViewMonth(0); setViewYear(y => y + 1); } else setViewMonth(m => m + 1); };
-  const goToday = () => { setViewYear(today.getFullYear()); setViewMonth(today.getMonth()); };
-
-  const dayNames = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
-
-  return (
-    <div>
-      {/* Özet üst bilgi */}
-      <div style={{ display: "flex", gap: 10, marginBottom: 16, flexWrap: "wrap" }}>
-        <div style={{ flex: 1, minWidth: 160, background: "rgba(242,81,36,0.1)", border: `1px solid ${T.amber}44`, borderRadius: 10, padding: "12px 14px" }}>
-          <div style={{ fontSize: 10, color: T.amberText, fontWeight: 600, textTransform: "uppercase", marginBottom: 4 }}>📅 Paylaşım Günleri</div>
-          <div style={{ fontSize: 13, color: T.textPrimary, fontWeight: 500 }}>{(client.publishDays || []).join(", ") || "Belirtilmemiş"}</div>
-          {publishTimes.length > 0 && <div style={{ fontSize: 11, color: T.textMuted, marginTop: 4 }}>🕐 {publishTimes.join(", ")}</div>}
-        </div>
-        <div style={{ flex: 1, minWidth: 160, background: "rgba(236,72,153,0.1)", border: "1px solid #EC489944", borderRadius: 10, padding: "12px 14px" }}>
-          <div style={{ fontSize: 10, color: T.pinkText, fontWeight: 600, textTransform: "uppercase", marginBottom: 4 }}>📷 Çekim Günleri</div>
-          <div style={{ fontSize: 13, color: T.textPrimary, fontWeight: 500 }}>{(client.shootDays || []).join(", ") || "Belirtilmemiş"}</div>
-        </div>
-      </div>
-
-      {/* Takvim başlığı */}
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
-        <button onClick={goPrev} style={{ background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: 8, padding: "5px 12px", color: T.textSecondary, cursor: "pointer", fontSize: 14 }}>‹</button>
-        <span style={{ fontSize: 15, fontWeight: 600, color: T.textPrimary, flex: 1 }}>{TR_MONTHS[viewMonth]} {viewYear}</span>
-        <button onClick={()=>printClientCalendar(client, viewYear, viewMonth, publishesByDate)} style={{ background: T.bgSurface, border: `1px solid ${T.border}`, borderRadius: 8, padding: "5px 12px", color: T.textSecondary, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>🖨️ Yazdır</button>
-        <button onClick={goToday} style={{ background: T.bgSurface, border: `1px solid ${T.border}`, borderRadius: 8, padding: "5px 12px", color: T.amberText, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>Bugün</button>
-        <button onClick={goNext} style={{ background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: 8, padding: "5px 12px", color: T.textSecondary, cursor: "pointer", fontSize: 14 }}>›</button>
-      </div>
-
-      {/* Gün başlıkları */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(7,1fr)", gap: 4, marginBottom: 4 }}>
-        {dayNames.map(d => <div key={d} style={{ textAlign: "center", fontSize: 11, fontWeight: 600, color: T.textMuted, padding: "4px 0" }}>{d}</div>)}
-      </div>
-
-      {/* Takvim hücreleri */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(7,1fr)", gap: 4 }}>
-        {cells.map((cell, i) => {
-          const weekday = i % 7;
-          const isPublish = cell.currentMonth && publishIdx.includes(weekday);
-          const isShoot = cell.currentMonth && shootIdx.includes(weekday);
-          const dateStr = cell.currentMonth ? `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-${String(cell.day).padStart(2, "0")}` : null;
-          const dayPosts = dateStr ? (postsByDate[dateStr] || []) : [];
-          const dayPublishes = dateStr ? (publishesByDate[dateStr] || []) : [];
-          const isExtraShoot = dateStr ? (client.extraShoots||[]).some(s=>s.date===dateStr) : false;
-          const extraShootTitle = isExtraShoot ? (client.extraShoots||[]).find(s=>s.date===dateStr)?.title : "";
-          const isToday = cell.currentMonth && cell.day === today.getDate() && viewMonth === today.getMonth() && viewYear === today.getFullYear();
-
-          let bg = T.bgCard, borderCol = T.border;
-          if (isPublish && isShoot) { bg = "rgba(168,85,247,0.12)"; borderCol = "#A855F7"; }
-          else if (isPublish) { bg = "rgba(242,81,36,0.12)"; borderCol = `${T.amber}66`; }
-          else if (isShoot) { bg = "rgba(236,72,153,0.12)"; borderCol = "#EC489966"; }
-          if (isExtraShoot) { bg = "rgba(168,85,247,0.18)"; borderCol = "#A855F7"; }
-          if (dayPublishes.length > 0) { bg = "rgba(16,185,129,0.14)"; borderCol = "#10B98188"; }
-
-          return (
-            <div key={i} onClick={()=>{ if(cell.currentMonth) setSelectedDay({day:cell.day, isPublish, isShoot, dayPosts, dayPublishes, dateStr, isExtraShoot, extraShootTitle}); }} style={{
-              minHeight: 66, borderRadius: 8, padding: "6px 7px", background: cell.currentMonth ? bg : "transparent",
-              border: `1px solid ${isToday ? T.amber : (cell.currentMonth ? borderCol : "transparent")}`, opacity: cell.currentMonth ? 1 : 0.3,
-              cursor: cell.currentMonth ? "pointer" : "default",
-            }}>
-              <div style={{ fontSize: 12, fontWeight: isToday ? 700 : 500, color: isToday ? T.amberText : T.textSecondary, marginBottom: 3 }}>{cell.day}</div>
-              {isExtraShoot && <div style={{ fontSize: 8, fontWeight: 700, color: T.purpleText, marginBottom: 1 }}>📸 Ek Çekim</div>}
-              {isPublish && <div style={{ fontSize: 8, fontWeight: 700, color: T.amberText, marginBottom: 1 }}>📅 Paylaşım</div>}
-              {isShoot && <div style={{ fontSize: 8, fontWeight: 700, color: T.pinkText }}>📷 Çekim</div>}
-              {dayPublishes.map((p, pi) => (
-                <div key={"pub"+pi} style={{ fontSize: 8, fontWeight: 700, color: T.greenText, background: "rgba(16,185,129,0.18)", borderRadius: 4, padding: "1px 4px", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>✅ {new Date(p.publishedAt).toLocaleTimeString("tr-TR",{hour:"2-digit",minute:"2-digit"})} {p.contentType}</div>
-              ))}
-              {dayPosts.map((p, pi) => (
-                <div key={pi} style={{ fontSize: 8, color: T.textPrimary, background: T.bgSurface, borderRadius: 4, padding: "1px 4px", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={p.title}>{platformConfig[p.platform]?.icon || "•"} {p.title}</div>
-              ))}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Açıklama */}
-      <div style={{ display: "flex", gap: 16, marginTop: 14, fontSize: 11, color: T.textMuted, flexWrap: "wrap" }}>
-        <span><span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 3, background: "rgba(242,81,36,0.4)", marginRight: 5, verticalAlign: "middle" }} />Paylaşım günü</span>
-        <span><span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 3, background: "rgba(236,72,153,0.4)", marginRight: 5, verticalAlign: "middle" }} />Çekim günü</span>
-        <span><span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 3, background: "rgba(168,85,247,0.4)", marginRight: 5, verticalAlign: "middle" }} />İkisi birden</span>
-      </div>
-
-      {/* Gün Detay Modalı */}
-      {selectedDay && (
-        <Modal title={`${selectedDay.day} ${TR_MONTHS[viewMonth]} ${viewYear} — ${client.name}`} onClose={() => setSelectedDay(null)} width={520}>
-          {!selectedDay.isPublish && !selectedDay.isShoot && selectedDay.dayPosts.length === 0 && (!selectedDay.dayPublishes || selectedDay.dayPublishes.length === 0) ? (
-            <div style={{ textAlign: "center", color: T.textMuted, fontSize: 13, padding: "30px 0" }}>Bu gün için plan yok 📭</div>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              {selectedDay.dayPublishes && selectedDay.dayPublishes.length > 0 && (
-                <div style={{ padding: "14px 16px", background: "rgba(16,185,129,0.1)", borderRadius: 10, borderLeft: "3px solid #10B981" }}>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: T.greenText, marginBottom: 8 }}>✅ Yapılan Paylaşımlar ({selectedDay.dayPublishes.reduce((s,p)=>s+(p.quantity||1),0)})</div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                    {selectedDay.dayPublishes.map((p, pi) => {
-                      const ctLabel = {post:"Post",reels:"Reels",carousel:"Kaydırmalı Post",story:"Hikaye",video:"Video"}[p.contentType]||p.contentType;
-                      return (
-                        <div key={pi} style={{ padding: "8px 12px", background: T.bgInput, borderRadius: 8, fontSize: 12 }}>
-                          <div style={{ color: T.textPrimary, fontWeight: 600 }}>{(p.quantity||1)>1?`${p.quantity}× `:""}{platformConfig[p.platform]?.label || p.platform} · {ctLabel}</div>
-                          <div style={{ color: T.textMuted, fontSize: 11, marginTop: 2 }}>🕐 {new Date(p.publishedAt).toLocaleTimeString("tr-TR",{hour:"2-digit",minute:"2-digit"})}</div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-              {selectedDay.isPublish && (
-                <div style={{ padding: "14px 16px", background: "rgba(242,81,36,0.1)", borderRadius: 10, borderLeft: `3px solid ${T.amber}` }}>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: T.amberText, marginBottom: 6 }}>📅 Paylaşım Günü (planlı)</div>
-                  {client.publishTimes && client.publishTimes.length > 0 ? (
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      {client.publishTimes.map(t => <span key={t} style={{ fontSize: 12, fontWeight: 600, padding: "4px 10px", borderRadius: 6, background: T.amberDim, color: T.amberText }}>🕐 {t}</span>)}
-                    </div>
-                  ) : <div style={{ fontSize: 12, color: T.textMuted }}>Saat belirtilmemiş</div>}
-                  {client.platforms.length > 0 && <div style={{ fontSize: 11, color: T.textMuted, marginTop: 8 }}>Platformlar: {client.platforms.map(p => platformConfig[p]?.label).join(", ")}</div>}
-                </div>
-              )}
-              {selectedDay.isShoot && (
-                <div style={{ padding: "14px 16px", background: "rgba(236,72,153,0.1)", borderRadius: 10, borderLeft: "3px solid #EC4899" }}>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: T.pinkText, marginBottom: 4 }}>📷 Çekim Günü</div>
-                  <div style={{ fontSize: 12, color: T.textMuted }}>Bu gün {client.name} için çekim planlanmış</div>
-                </div>
-              )}
-              {selectedDay.dayPosts.length > 0 && (
-                <div>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: T.textSecondary, marginBottom: 8 }}>📱 Bu Güne Planlanan Paylaşımlar</div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                    {selectedDay.dayPosts.map((p, pi) => (
-                      <div key={pi} style={{ padding: "10px 12px", background: T.bgInput, borderRadius: 8, border: `1px solid ${T.border}` }}>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: T.textPrimary }}>{platformConfig[p.platform]?.label || p.platform} · {p.type}</div>
-                        <div style={{ fontSize: 12, color: T.textSecondary, marginTop: 2 }}>{p.title}</div>
-                        {p.description && <div style={{ fontSize: 11, color: T.textMuted, marginTop: 4 }}>{p.description}</div>}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </Modal>
-      )}
-    </div>
-  );
-}
-
 const ENC_KEY = "panormos-medya-2026-secure-key";
 function encryptText(text) {
   if (!text) return "";
@@ -836,83 +663,6 @@ async function printData(title, rows) {
     ],
   });
   openPrintWindow(html);
-}
-
-// Müşteri takvimini yazdır (aylık ızgara + planlı günler + yapılan paylaşımlar)
-function printClientCalendar(client, year, month, publishesByDate) {
-  const cells = getMonthGrid(year, month);
-  const publishIdx = (client.publishDays || []).map(weekdayIndexOf).filter(i => i !== undefined);
-  const shootIdx = (client.shootDays || []).map(weekdayIndexOf).filter(i => i !== undefined);
-  const dayNames = ["Pzt","Sal","Çar","Per","Cum","Cmt","Paz"];
-  const typeLbl = {post:"Post",reels:"Reels",carousel:"Kaydırmalı",story:"Hikaye"};
-
-  let cellsHtml = "";
-  cells.forEach((cell, i) => {
-    const weekday = i % 7;
-    const isPub = cell.currentMonth && publishIdx.includes(weekday);
-    const isShoot = cell.currentMonth && shootIdx.includes(weekday);
-    const dateStr = cell.currentMonth ? `${year}-${String(month+1).padStart(2,"0")}-${String(cell.day).padStart(2,"0")}` : null;
-    const pubs = dateStr ? (publishesByDate[dateStr] || []) : [];
-    let inner = cell.currentMonth ? `<div class="daynum">${cell.day}</div>` : "";
-    if (isPub) inner += `<div class="tag pub">Paylaşım Günü</div>`;
-    if (isShoot) inner += `<div class="tag shoot">Çekim Günü</div>`;
-    pubs.forEach(p => {
-      const t = new Date(p.publishedAt).toLocaleTimeString("tr-TR",{hour:"2-digit",minute:"2-digit"});
-      inner += `<div class="tag done">✓ ${t} ${typeLbl[p.contentType]||p.contentType}</div>`;
-    });
-    cellsHtml += `<td class="${cell.currentMonth ? "" : "empty"}">${inner}</td>`;
-    if (weekday === 6) cellsHtml = cellsHtml; // satır sonu tablo tarafından yönetiliyor
-  });
-  // 7'li satırlara böl
-  let rowsHtml = "";
-  const tds = cellsHtml.match(/<td[\s\S]*?<\/td>/g) || [];
-  for (let r = 0; r < tds.length; r += 7) {
-    rowsHtml += "<tr>" + tds.slice(r, r+7).join("") + "</tr>";
-  }
-
-  const html = `<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"><title>${client.name} Takvim</title>
-  <style>
-    *{margin:0;padding:0;box-sizing:border-box}
-    body{font-family:-apple-system,'Segoe UI',Arial,sans-serif;padding:24px;color:#1a1a1a}
-    .header{border-bottom:3px solid #F25124;padding-bottom:14px;margin-bottom:16px}
-    .logo{font-size:22px;font-weight:700}.logo .p{color:#1A2B3F}.logo .m{color:#F25124}
-    h1{font-size:16px;margin-top:6px;color:#333}
-    .meta{font-size:12px;color:#888;margin-top:4px}
-    .info{font-size:12px;color:#444;margin:10px 0;display:flex;gap:20px;flex-wrap:wrap}
-    .info b{color:#F25124}
-    table{width:100%;border-collapse:collapse;margin-top:12px;table-layout:fixed}
-    th{background:#1A2B3F;color:#fff;padding:8px 4px;font-size:12px;border:1px solid #1A2B3F}
-    td{border:1px solid #ddd;height:88px;vertical-align:top;padding:4px;font-size:10px}
-    td.empty{background:#fafafa}
-    .daynum{font-weight:700;font-size:12px;margin-bottom:3px}
-    .tag{font-size:9px;border-radius:3px;padding:1px 4px;margin-bottom:2px;display:block}
-    .tag.pub{background:#fde4dc;color:#c0392b}
-    .tag.shoot{background:#fce4ec;color:#c2185b}
-    .tag.done{background:#d4f5e4;color:#0a7a4a;font-weight:700}
-    .footer{margin-top:20px;font-size:11px;color:#aaa;text-align:center;border-top:1px solid #e0e0e0;padding-top:10px}
-    @media print{body{padding:12px}th{background:#1A2B3F!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}.tag{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
-  </style></head><body>
-    <div class="header">
-      <div class="logo"><span class="p">panormos</span> <span class="m">medya.</span></div>
-      <h1>${client.name} — ${TR_MONTHS[month]} ${year} Takvimi</h1>
-      <div class="meta">Yazdırma Tarihi: ${new Date().toLocaleString("tr-TR")}</div>
-    </div>
-    <div class="info">
-      <span>📅 Paylaşım Günleri: <b>${(client.publishDays||[]).join(", ")||"—"}</b></span>
-      <span>📷 Çekim Günleri: <b>${(client.shootDays||[]).join(", ")||"—"}</b></span>
-      ${client.publishTimes&&client.publishTimes.length?`<span>🕐 Saatler: <b>${client.publishTimes.join(", ")}</b></span>`:""}
-    </div>
-    <table>
-      <thead><tr>${dayNames.map(d=>`<th>${d}</th>`).join("")}</tr></thead>
-      <tbody>${rowsHtml}</tbody>
-    </table>
-    <div class="footer">Panormos Medya Yönetim Paneli · panormosmedya.com</div>
-  </body></html>`;
-
-  const w = window.open("", "_blank", "width=1000,height=750");
-  if (!w) { swalAlert("Yazdırma penceresi açılamadı. Pop-up engelleyiciyi kapatın."); return; }
-  w.document.write(html); w.document.close(); w.focus();
-  setTimeout(() => w.print(), 300);
 }
 
 // Müşteri detay sayfasını yazdır (tüm bilgiler + paylaşım sayımı)
@@ -2038,7 +1788,7 @@ function ClientDetail({client,currentTab,setTab,clients,setClients,setModal,setF
   const [mailModal, setMailModal] = useState(false);
   
   // Faturalar sekmesi sadece finansal yetkisi olana görünür
-  const baseTabs=[{id:"overview",lbl:"Özet"},{id:"posts",lbl:"Paylaşımlar"},{id:"calendar",lbl:"Takvim"},{id:"insta",lbl:"📈 Instagram"},{id:"ai",lbl:"✨ Asistan"}];
+  const baseTabs=[{id:"overview",lbl:"Özet"},{id:"posts",lbl:"Paylaşımlar"},{id:"insta",lbl:"📈 Instagram"}];
   const tabs = perms.finance ? [...baseTabs, {id:"invoices",lbl:"Faturalar"}, {id:"contract",lbl:"📜 Sözleşme"}] : baseTabs;
 
   // Yetkisi olmayan biri faturalar sekmesindeyse özete al
@@ -2138,10 +1888,8 @@ function ClientDetail({client,currentTab,setTab,clients,setClients,setModal,setF
     </div>
     <div style={{padding:20}}>
       {safeTab==="overview"&&<><AktifSaatler client={client} ozet/><ClientOverview client={client} perms={perms}/></>}
-      {safeTab==="posts"&&<ClientPosts client={client} setClients={setClients}/>}
-      {safeTab==="calendar"&&<ClientCalendar client={client}/>}
+      {safeTab==="posts"&&<><PlanlayiciPaylasimlari client={client}/><ClientPosts client={client} setClients={setClients}/></>}
       {safeTab==="insta"&&<InstagramIstatistik client={client} currentStaff={currentStaff}/>}
-      {safeTab==="ai"&&<ClientAI client={client}/>}
       {safeTab==="invoices"&&perms.finance&&<ClientInvoices client={client}/>}
       {safeTab==="contract"&&perms.finance&&<ClientContractTab client={client} currentStaff={currentStaff}/>}
     </div>
@@ -3166,7 +2914,9 @@ function ClientPosts({client, setClients}) {
   const counts = { approved: 0, revision: 0, pending: 0 };
   client.posts.forEach(p => { counts[p.approval || "pending"]++; });
 
-  return <div>
+  if (!client.posts.length) return null;
+  return <div style={{ marginTop: 22 }}>
+    <div style={{ fontSize: 12, fontWeight: 700, color: T.textSecondary, marginBottom: 10 }}>Elle eklenenler</div>
     {client.posts.length > 0 && (
       <div style={{ display: "flex", gap: 10, marginBottom: 14, flexWrap: "wrap", alignItems: "center" }}>
         <span style={{ fontSize: 12, padding: "5px 12px", borderRadius: 8, background: T.greenDim, color: T.greenText, fontWeight: 600 }}>✅ {counts.approved} Onaylı</span>
@@ -3175,9 +2925,6 @@ function ClientPosts({client, setClients}) {
       </div>
     )}
     <div style={{display:"flex",flexDirection:"column",gap:8}}>
-      {client.posts.length === 0 && (
-        <div style={{textAlign:"center",padding:"30px 0",color:T.textMuted,fontSize:13}}>Henüz paylaşım eklenmemiş</div>
-      )}
       {client.posts.map(p=>{
         const ap = APPROVAL_CFG[p.approval || "pending"];
         return (
@@ -7012,7 +6759,7 @@ const NAV=[
   {id:"emlakpanelim",label:"Emlak Panelim",icon:"🏘️"},
   {id:"onay",label:"Onay",icon:"✅"},
   {id:"raporlar",label:"Raporlar",icon:"📈"},
-  {id:"afis",label:"Tasarım Stüdyosu",icon:"🎨"},
+  {id:"afis",label:"AI Stüdyo",icon:"🎨"},
 ];
 
 // Menü bölümleri (sırası ve başlıkları)
@@ -15706,7 +15453,7 @@ export default function App() {
       <div style={{flex:1,overflow:"auto",padding:isMobile?14:"28px 32px"}}>
         {page==="dashboard"&&<DashboardPage clients={clients} staff={staff} tasks={tasks} setPage={setPage} perms={perms} allClients={allClients} allStaff={allStaff} refreshData={refreshData} currentStaff={currentStaff} notBilgi={notBilgi}/>}
         {page==="raporlar"&&perms.isAdmin&&<RaporlarPage/>}
-        {page==="afis"&&<StudyoPage clients={clients} setClients={setClients} currentStaff={currentStaff}/>}
+        {page==="afis"&&<StudyoPage clients={clients} setClients={setClients} currentStaff={currentStaff} Asistan={ClientAI}/>}
         {page==="onay"&&perms.isAdmin&&<OnayPage onay={onay}/>}
         {page==="notlar"&&<NotlarPage notBilgi={notBilgi} clients={clients} staff={staff} currentStaff={currentStaff} perms={perms}/>}
         {page==="clients"&&<ClientsPage clients={clients} setClients={setClients} allClients={allClients} perms={perms} currentStaff={currentStaff}/>}
