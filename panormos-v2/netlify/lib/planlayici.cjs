@@ -348,7 +348,7 @@ async function istatistik(igId, ay) {
   }
   // Her paylaşımın görüntülenme / erişim / kaydetme / paylaşım sayıları
   const sayilar = async (x) => {
-    for (const metrik of ["views,reach,saved,shares,total_interactions", "reach,saved,shares,total_interactions", "reach,saved"]) {
+    for (const metrik of [...(x.media_product_type === "REELS" ? ["views,reach,saved,shares,total_interactions,ig_reels_avg_watch_time"] : []), "views,reach,saved,shares,total_interactions", "reach,saved,shares,total_interactions", "reach,saved"]) {
       try {
         const j = await graph(`/${x.id}/insights?metric=${metrik}`);
         const o = {}; (j.data || []).forEach(d => { o[d.name] = d.values?.[0]?.value ?? d.total_value?.value ?? 0; });
@@ -373,7 +373,7 @@ async function istatistik(igId, ay) {
   return {
     hesap: { kullanici: hesap.username, ad: hesap.name, takipci: hesap.followers_count, takip: hesap.follows_count, paylasim: hesap.media_count, foto: hesap.profile_picture_url || null },
     genel,
-    medya: medya.map(x => ({ id: x.id, zaman: x.timestamp, tur: x.media_product_type === "REELS" ? "reels" : x.media_type === "CAROUSEL_ALBUM" ? "carousel" : x.media_product_type === "STORY" ? "story" : "post", aciklama: [...(x.caption || "")].slice(0, 160).join(""), baglanti: x.permalink, gorsel: x.thumbnail_url || x.media_url || null, begeni: x.like_count || 0, yorum: x.comments_count || 0, goruntulenme: x.olcu?.views ?? null, erisim: x.olcu?.reach ?? null, kaydetme: x.olcu?.saved ?? null, paylasim: x.olcu?.shares ?? null, etkilesim: x.olcu?.total_interactions ?? null })),
+    medya: medya.map(x => ({ id: x.id, zaman: x.timestamp, tur: x.media_product_type === "REELS" ? "reels" : x.media_type === "CAROUSEL_ALBUM" ? "carousel" : x.media_product_type === "STORY" ? "story" : "post", aciklama: [...(x.caption || "")].slice(0, 160).join(""), baglanti: x.permalink, gorsel: x.thumbnail_url || x.media_url || null, begeni: x.like_count || 0, yorum: x.comments_count || 0, goruntulenme: x.olcu?.views ?? null, erisim: x.olcu?.reach ?? null, kaydetme: x.olcu?.saved ?? null, paylasim: x.olcu?.shares ?? null, etkilesim: x.olcu?.total_interactions ?? null, izlemeSn: x.olcu?.ig_reels_avg_watch_time ? Math.round(x.olcu.ig_reels_avg_watch_time / 100) / 10 : null })),
   };
 }
 
@@ -476,7 +476,7 @@ function ayOzeti(ay, v) {
   return {
     ay, veriVar: !!v, paylasim: medya.length,
     goruntulenme: v?.genel?.views ?? top("goruntulenme"), erisim: v?.genel?.reach ?? top("erisim"), profil: v?.genel?.profile_views ?? null,
-    begeni: top("begeni"), yorum: top("yorum"), kaydetme: top("kaydetme"), paylasimSayisi: top("paylasim"),
+    begeni: top("begeni"), yorum: top("yorum"), kaydetme: top("kaydetme"), paylasimSayisi: top("paylasim"), gonderiErisim: top("erisim"),
     etkilesim: top("begeni") + top("yorum") + top("kaydetme") + top("paylasim"),
     // geçmiş ayda günlük arşiv yoksa takipçi bilinmez (hesap sayısı bugünkü değer olurdu)
     takipci: tk.kayitVar ? (tk.bitis ?? null) : (ay === new Date().toISOString().slice(0, 7) ? (v?.hesap?.takipci ?? null) : null), takipciGuncel: !tk.kayitVar, yeniTakipci: tk.kayitVar ? tk.yeni : null, ayrilan: tk.kayitVar ? tk.ayrilan : null,

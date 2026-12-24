@@ -4,7 +4,7 @@ import QrMenu from "./QrMenu.jsx";
 import QrMenuPage from "./QrMenuPanel.jsx";
 import Kartvizit, { EkipSayfasi } from "./Kartvizit.jsx";
 import KartvizitPage from "./KartvizitPanel.jsx";
-import PlanlayiciPage, { InstagramIstatistik, GorselStudyosu } from "./Planlayici.jsx";
+import PlanlayiciPage, { InstagramIstatistik, GorselStudyosu, AktifSaatler } from "./Planlayici.jsx";
 import ReklamlarPage from "./Reklamlar.jsx";
 import RaporlarPage from "./Raporlar.jsx";
 import AfisStudyoPage from "./AfisStudyo.jsx";
@@ -2042,7 +2042,7 @@ function ClientDetail({client,currentTab,setTab,clients,setClients,setModal,setF
       </div>
     </div>
     <div style={{padding:20}}>
-      {safeTab==="overview"&&<ClientOverview client={client} perms={perms}/>}
+      {safeTab==="overview"&&<><AktifSaatler client={client} ozet/><ClientOverview client={client} perms={perms}/></>}
       {safeTab==="posts"&&<ClientPosts client={client} setClients={setClients}/>}
       {safeTab==="calendar"&&<ClientCalendar client={client}/>}
       {safeTab==="insta"&&<InstagramIstatistik client={client} currentStaff={currentStaff}/>}

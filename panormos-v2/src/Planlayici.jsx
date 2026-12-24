@@ -349,6 +349,7 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
   const client = musteriler.find(c => c.id === form.client_id);
   const hesaplar = musteriHesaplari(igBag[form.client_id]);
   const tarih = form.gun && form.saat ? new Date(`${form.gun}T${form.saat}`) : new Date();
+  const { v: aktifV, yogun } = useAktifSaat(form.client_id, hesaplar.length > 1 ? form.ig_user_id : "", hesaplar.length > 0);
   const h = client ? hakHesapla(client, form.icerik_turu, tarih, planlar, form.id) : null;
   const tumDosyalar = [...(form.dosyalar || []).map(d => ({ ...d, eski: true })), ...form.yeniDosyalar.map(f => ({ ad: f.name, tur: f.type.startsWith("video") ? "video" : "resim", dosya: f }))];
   const kabul = form.icerik_turu === "reels" ? "video/mp4,video/quicktime" : "image/jpeg,image/png,video/mp4,video/quicktime";
@@ -579,6 +580,7 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
         {hesaplar.map(h => <option key={h.id} value={h.id}>@{h.kullanici || h.id}{h.birincil ? " (birincil)" : ""}</option>)}
       </Select>
     </FormField>}
+    {yogun && <div style={{ fontSize: 12.5, padding: "9px 12px", borderRadius: 9, marginBottom: 14, background: T.bgInput, color: T.textPrimary }}>🕒 Takipçileri en aktif: <b>{yogun.metin}</b> <span style={{ color: T.textMuted }}>· son {aktifV.gun} gün</span></div>}
     <FormField label="İçerik türü">
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {TURLER.map(t => <Btn key={t.id} variant={form.icerik_turu === t.id ? "primary" : "ghost"} onClick={() => setForm(f => ({ ...f, icerik_turu: t.id, yeniDosyalar: t.id === "carousel" ? f.yeniDosyalar : f.yeniDosyalar.slice(0, 1), dosyalar: t.id === "carousel" ? f.dosyalar : (f.dosyalar || []).slice(0, 1) }))}>{t.ikon} {t.label}</Btn>)}
@@ -652,6 +654,11 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
       <FormField label="Tarih"><Input type="date" value={form.gun} onChange={e => setForm(f => ({ ...f, gun: e.target.value }))} /></FormField>
       <FormField label="Saat"><Input type="time" value={form.saat} onChange={e => setForm(f => ({ ...f, saat: e.target.value }))} /></FormField>
     </div>
+    {yogun && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 10 }}>
+      <span style={{ fontSize: 11.5, color: T.textMuted }}>Aktif saatler:</span>
+      {[`${ikiHane((yogun.saatler[0] + 23) % 24)}:30`, ...yogun.saatler.map(s => `${ikiHane(s)}:00`)].map(s => <Btn key={s} variant={form.saat === s ? "primary" : "ghost"} onClick={() => setForm(f => ({ ...f, saat: s }))} style={{ fontSize: 11.5, padding: "4px 10px" }}>{s}</Btn>)}
+    </div>}
+    {client && <IzlenmeKontrol form={form} olculer={tumDosyalar.map(olcuOf)} yogun={yogun} />}
     <div style={{ fontSize: 11.5, color: T.textMuted, marginBottom: 6 }}>Paylaşım seçilen saatten sonraki 5 dakika içinde gönderilir. Paylaşılınca müşterinin aylık hakkından 1 {turAdi(form.icerik_turu)} düşer.</div>
     {yukleme && <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 10, background: T.bgInput }}>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: T.textPrimary, marginBottom: 6 }}>
@@ -1087,6 +1094,7 @@ export function InstagramIstatistik({ client, currentStaff }) {
     setRaporBusy(true);
     try {
       await loadQuoteSettings();
+      const aktifS = await aktifSaatAl(client.id, hesap).then(v => { const y = yogunSaatler(v.saatler); return y ? { v, yogun: y } : null; }).catch(() => null);
       const d = (k) => (buAyOz?.veriVar && oncekiOz?.veriVar) ? rDegisim(buAyOz[k], oncekiOz[k]) : null;
       const etkilesim = top("begeni") + top("yorum") + top("kaydetme") + top("paylasim");
       const erisim = veri?.genel?.reach ?? top("erisim"), goruntulenme = veri?.genel?.views ?? top("goruntulenme");
@@ -1141,6 +1149,7 @@ export function InstagramIstatistik({ client, currentStaff }) {
           raporKutu("İçerik türlerine göre ortalama görüntülenme", turler.length ? grafikYatayCubuk({ satirlar: turler.map((x, i) => ({ ad: turAdi(x.t), alt: `${x.adet} paylaşım · ${rSayi(x.etk)} etkileşim`, deger: x.ort, renk: RAPOR_PALET[i % RAPOR_PALET.length] })) }) : "<div class='r-kucuk'>Bu ay paylaşım yok</div>"))
           + (gunler.length > 1 && medya.length >= 4 ? raporKutu("Haftanın günlerine göre ortalama görüntülenme", grafikCubuk({ etiketler: gunler.map(x => x.g), seriler: [{ ad: "Ortalama görüntülenme", degerler: gunler.map(x => x.ort), renk: "#2D5BFF" }], yukseklik: 170 })) : "")
           + (tkGun.length ? raporKutu("Günlük takipçi hareketi", grafikCubuk({ etiketler: tkGun.map(x => String(Number(x.gun.slice(8, 10)))), seriler: [{ ad: "Yeni", degerler: tkGun.map(x => x.yeni || 0), renk: "#22B07D" }, { ad: "Ayrılan", degerler: tkGun.map(x => x.ayrilan || 0), renk: "#EF4444" }], yukseklik: 170, degerGoster: false }), `Ay başı ${rSayi(tk.baslangic)} → ay sonu ${rSayi(tk.bitis)} takipçi`) : "")),
+        aktifS ? raporBolum("Takipçilerinizin aktif saatleri", raporKutu(`En yoğun: ${aktifS.yogun.metin}`, grafikCubuk({ etiketler: aktifS.v.saatler.map((_, i) => ikiHane(i)), seriler: [{ ad: "Çevrimiçi takipçi (ortalama)", degerler: aktifS.v.saatler.map(x => x || 0), renk: "#2D5BFF" }], yukseklik: 170, degerGoster: false })), `Son ${aktifS.v.gun} günün ortalaması, Türkiye saati`) : "",
         enIyi.length ? raporBolum("En iyi içerikler", raporTablo(["", "Tarih", "Tür", "Açıklama", "Görüntülenme", "Erişim", "Beğeni", "Yorum", "Kaydetme"], enIyi.map((x, i) => [{ html: kucukler[i] ? `<img src="${kucukler[i]}" alt="">` : "" }, zamanYaz(x.zaman).split(" · ")[0], turAdi(x.tur), (x.aciklama || "").slice(0, 70), rSayi(x.goruntulenme), rSayi(x.erisim), rSayi(x.begeni), rSayi(x.yorum), rSayi(x.kaydetme)]), ["sol", "sol", "sol", "sol", "sag", "sag", "sag", "sag", "sag"]), "Görüntülenmeye göre ilk 5") : "",
         reklamlar.length ? raporBolum("Reklamlar", raporKPI([{ etiket: "Reklam", deger: reklamlar.length, renk: "#F25124" }, { etiket: "Erişim", deger: reklamTop("erisim"), renk: "#2D5BFF" }, { etiket: "Tıklama", deger: reklamTop("tiklama"), renk: "#22B07D" }, { etiket: "Harcama", deger: reklamParaYaz(reklamTop("harcama")), renk: "#E0A800" }], 4) + raporTablo(["Reklam", "Amaç", "Tarih", "Erişim", "Gösterim", "Tıklama", "Harcama"], reklamlar.map(r => [r.baslik || reklamAmacAdi(r.amac), reklamAmacAdi(r.amac), `${gunYaz(r.baslangic)}${r.bitis ? " – " + gunYaz(r.bitis) : ""}`, rSayi(r.sonuc?.erisim), rSayi(r.sonuc?.gosterim), rSayi(r.sonuc?.tiklama), reklamParaYaz(r.sonuc?.harcama)]), ["sol", "sol", "sol", "sag", "sag", "sag", "sag"])) : "",
         medya.length ? raporBolum("Tüm paylaşımlar", raporTablo(["Tarih", "Tür", "Açıklama", "Görüntülenme", "Erişim", "Beğeni", "Yorum", "Kaydetme", "Paylaşım"], medya.map(x => [zamanYaz(x.zaman).split(" · ")[0], turAdi(x.tur), (x.aciklama || "").slice(0, 60), rSayi(x.goruntulenme), rSayi(x.erisim), rSayi(x.begeni), rSayi(x.yorum), rSayi(x.kaydetme), rSayi(x.paylasim)]), ["sol", "sol", "sol", "sag", "sag", "sag", "sag", "sag", "sag"]), `${medya.length} paylaşım`) : "",
@@ -1160,6 +1169,7 @@ export function InstagramIstatistik({ client, currentStaff }) {
     setDonemDurum("Aylar hesaplanıyor…");
     try {
       await loadQuoteSettings();
+      const aktifS = await aktifSaatAl(client.id, hesap).then(v => { const y = yogunSaatler(v.saatler); return y ? { v, yogun: y } : null; }).catch(() => null);
       // 1) Aylık özetler: sunucu her çağrıda eksik bir ayı hesaplar, bitene kadar sor
       let ozetler = null;
       for (let i = 0; i < adet + 6; i++) {
@@ -1246,6 +1256,7 @@ export function InstagramIstatistik({ client, currentStaff }) {
           raporKutu("Etkileşim dağılımı", grafikHalka({ dilimler: [{ ad: "Beğeni", deger: T_("begeni"), renk: "#EF4444" }, { ad: "Yorum", deger: T_("yorum"), renk: "#8B5CF6" }, { ad: "Kaydetme", deger: T_("kaydetme"), renk: "#F59E0B" }, { ad: "Paylaşım", deger: T_("paylasimSayisi"), renk: "#06B6D4" }], merkez: rKisa(etkilesim), merkezAlt: "etkileşim" })),
           raporKutu("İçerik türlerine göre ortalama görüntülenme", turler.length ? grafikYatayCubuk({ satirlar: turler.map((x, i) => ({ ad: turAdi(x.t), alt: `${x.adet} paylaşım · ${rSayi(x.etk)} etkileşim`, deger: x.ort, renk: RAPOR_PALET[i % RAPOR_PALET.length] })) }) : "<div class='r-kucuk'>Paylaşım yok</div>"))
           + (gunler.length > 1 ? raporKutu("Haftanın günlerine göre ortalama görüntülenme", grafikCubuk({ etiketler: gunler.map(x => x.g), seriler: [{ ad: "Ortalama görüntülenme", degerler: gunler.map(x => x.ort), renk: "#2D5BFF" }], yukseklik: 170 })) : "")) : "",
+        aktifS ? raporBolum("Takipçilerinizin aktif saatleri", raporKutu(`En yoğun: ${aktifS.yogun.metin}`, grafikCubuk({ etiketler: aktifS.v.saatler.map((_, i) => ikiHane(i)), seriler: [{ ad: "Çevrimiçi takipçi (ortalama)", degerler: aktifS.v.saatler.map(x => x || 0), renk: "#2D5BFF" }], yukseklik: 170, degerGoster: false })), `Son ${aktifS.v.gun} günün ortalaması, Türkiye saati`) : "",
         enIyi.length ? raporBolum("Dönemin en iyi içerikleri", raporTablo(["", "Tarih", "Tür", "Açıklama", "Görüntülenme", "Erişim", "Beğeni", "Yorum", "Kaydetme"], enIyi.map((x, i) => [{ html: kucukler[i] ? `<img src="${kucukler[i]}" alt="">` : "" }, zamanYaz(x.zaman).split(" · ")[0], turAdi(x.tur), (x.aciklama || "").slice(0, 70), rSayi(x.goruntulenme), rSayi(x.erisim), rSayi(x.begeni), rSayi(x.yorum), rSayi(x.kaydetme)]), ["sol", "sol", "sol", "sol", "sag", "sag", "sag", "sag", "sag"]), "Görüntülenmeye göre ilk 10") : "",
         `<div class="r-kucuk">Veriler Instagram'dan ${new Date().toLocaleDateString("tr-TR")} tarihinde alındı. Erişim aylık değerlerin toplamıdır (aynı kişi farklı aylarda tekrar sayılabilir). ${son.ay === kacay(0) ? "Son ay henüz bitmediği için o ayın değerleri bugüne kadardır." : ""}</div>`,
       ];
@@ -1281,10 +1292,11 @@ export function InstagramIstatistik({ client, currentStaff }) {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10, marginBottom: 16 }}>
         {ozet_.map(([l, v]) => { const d = okYazi(degisim(DEGISIM_ANAHTARI[l])); return <StatCard key={l} label={l} value={sayiYaz(v)} sub={d ? <span style={{ color: d.renk, fontWeight: 700 }}>{d.metin}</span> : (buAyOz && !oncekiOz?.veriVar && ozetEksik > 0 ? "önceki ay hesaplanıyor…" : undefined)} />; })}
       </div>
+      <AktifSaatler client={client} ig={hesap} />
+      <IzlenmeKarnesi client={client} ig={hesap} ay={ay} medya={medya} ozet={ozet} eksik={ozetEksik} />
       <IcerikAnaliz client={client} hesap={hesap} currentStaff={currentStaff} />
       {ozet && ozet.some(o => o.veriVar) && <AylikGrafik aylar={ozet} secili={ay} eksik={ozetEksik} />}
       {tk.kayitVar ? <TakipciGrafik gunler={tk.gunler} /> : <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 14 }}>Takipçi hareketi (yeni / bırakan) her gece kaydedilir; ilk kayıttan sonra burada günlük grafik görünür.</div>}
-      <AktifSaatler client={client} hesapParam={hesapParam} />
       <MusteriReklamlari client={client} ay={ay} onVeri={setReklamlar} />
       <div style={{ overflowX: "auto", border: `1px solid ${T.border}`, borderRadius: 12 }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, minWidth: 760 }}>
@@ -1305,33 +1317,123 @@ export function InstagramIstatistik({ client, currentStaff }) {
   </div>;
 }
 
-// Takipçilerin aktif saatleri: son 30 günün ortalaması, en yoğun 3 saat vurgulanır
-function AktifSaatler({ client, hesapParam }) {
-  const [v, setV] = useState(null);
-  const [hata, setHata] = useState("");
+// Takipçilerin aktif saatleri (Instagram, son 30 gün). Aynı hesap için oturumda bir kez sorulur.
+const aktifSaatBellek = new Map();
+function aktifSaatAl(clientId, ig) {
+  const k = `${clientId}#${ig || ""}`;
+  if (!aktifSaatBellek.has(k)) {
+    const p = panelFetch(`/.netlify/functions/planlayici?islem=aktif-saat&client=${clientId}${ig ? `&ig=${ig}` : ""}`)
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `Hata ${r.status}`); return j; });
+    p.catch(() => aktifSaatBellek.delete(k));
+    aktifSaatBellek.set(k, p);
+  }
+  return aktifSaatBellek.get(k);
+}
+const saatAraligi = (s) => `${ikiHane(s)}:00–${ikiHane((s + 1) % 24)}:00`;
+// En yoğun 3 saat; art arda geliyorsa tek aralık olarak yazılır ("20:00–23:00")
+function yogunSaatler(saatler) {
+  const ilk3 = (saatler || []).map((n, s) => ({ n: n || 0, s })).filter(x => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 3).map(x => x.s);
+  if (!ilk3.length) return null;
+  const bas = ilk3.find(s => ilk3.every((_, i) => ilk3.includes((s + i) % 24)));
+  const sirali = bas === undefined ? [...ilk3].sort((a, b) => a - b) : ilk3.map((_, i) => (bas + i) % 24);
+  return { saatler: sirali, metin: bas === undefined ? sirali.map(saatAraligi).join(", ") : `${ikiHane(bas)}:00–${ikiHane((bas + ilk3.length) % 24)}:00` };
+}
+// Yoğun saatte ya da en çok 1 saat öncesinde mi
+const yogunaDenkMi = (yogun, saat) => !!yogun && yogun.saatler.some(s => s === saat || s === (saat + 1) % 24);
+function useAktifSaat(clientId, ig, acik = true) {
+  const [d, setD] = useState({ v: null, hata: "" });
   useEffect(() => {
-    let iptal = false; setV(null); setHata("");
-    panelFetch(`/.netlify/functions/planlayici?islem=aktif-saat&client=${client.id}${hesapParam}`)
-      .then(async r => { const j = await r.json().catch(() => ({})); if (iptal) return; if (!r.ok) setHata(j.error || `Hata ${r.status}`); else setV(j); })
-      .catch(e => { if (!iptal) setHata(e.message); });
+    let iptal = false; setD({ v: null, hata: "" });
+    if (!clientId || !acik) return;
+    aktifSaatAl(clientId, ig).then(v => { if (!iptal) setD({ v, hata: "" }); }).catch(e => { if (!iptal) setD({ v: null, hata: e.message }); });
     return () => { iptal = true; };
-  }, [client.id, hesapParam]);
-  const saatler = v?.saatler || [];
-  const enCok = Math.max(0, ...saatler.map(x => x || 0));
-  const ilk3 = saatler.map((n, s) => ({ n: n || 0, s })).filter(x => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 3).map(x => x.s);
-  const aralik = (s) => `${ikiHane(s)}:00–${ikiHane((s + 1) % 24)}:00`;
+  }, [clientId, ig, acik]);
+  return { ...d, yogun: yogunSaatler(d.v?.saatler) };
+}
+
+export function AktifSaatler({ client, ig = "", ozet = false }) {
+  const { v, hata, yogun } = useAktifSaat(client.id, ig);
+  const [kopya, setKopya] = useState(false);
+  if (ozet && !yogun) return null; // Özet sekmesinde yalnız veri varsa görünür
+  const saatler = v?.saatler || [], enCok = Math.max(1, ...saatler.map(x => x || 0));
+  const kopyala = async () => {
+    try { await navigator.clipboard.writeText(`Merhaba, Instagram takipçilerinizin en aktif olduğu saatler ${yogun.metin}. Bu bilgi Instagram'ın son ${v.gun} günlük verisinden alındı. Paylaşım saatlerinizi belirlerken bunu dikkate alıyoruz.`); setKopya(true); setTimeout(() => setKopya(false), 1500); }
+    catch (e) { swalAlert("Kopyalanamadı."); }
+  };
   return <div style={{ border: `1px solid ${T.border}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
-    <div style={{ fontSize: 13, fontWeight: 700, color: T.textPrimary }}>🕒 Takipçilerin aktif saatleri</div>
-    {hata ? <div style={{ fontSize: 12, color: T.textMuted, marginTop: 6 }}>Aktif saatler alınamadı: {hata}</div>
-      : !v ? <div style={{ fontSize: 12, color: T.textMuted, marginTop: 6 }}>Alınıyor…</div>
-      : !enCok ? <div style={{ fontSize: 12, color: T.textMuted, marginTop: 6 }}>Instagram bu hesap için aktif saat verisi vermedi (100 takipçinin altındaki hesaplarda verilmez).</div>
-      : <>
-        <div style={{ fontSize: 12, color: T.textSecondary, marginTop: 4, marginBottom: 12 }}>En yoğun saatler: <b style={{ color: T.textPrimary }}>{ilk3.map(aralik).join(", ")}</b> · {v.gun} günün ortalaması, Türkiye saati</div>
-        <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 120 }}>
-          {saatler.map((n, s) => <div key={s} title={`${aralik(s)}: ortalama ${sayiYaz(n)} takipçi çevrimiçi`} style={{ flex: 1, height: `${Math.max(2, (n || 0) / enCok * 100)}%`, background: ilk3.includes(s) ? "#F25124" : "#2D5BFF", opacity: ilk3.includes(s) ? 1 : 0.55, borderRadius: "4px 4px 0 0" }} />)}
-        </div>
-        <div style={{ display: "flex", gap: 3, marginTop: 4 }}>{saatler.map((_, s) => <div key={s} style={{ flex: 1, textAlign: "center", fontSize: 10, color: T.textMuted }}>{s % 3 === 0 ? ikiHane(s) : ""}</div>)}</div>
-      </>}
+    <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+      <div style={{ flex: 1, minWidth: 200 }}>
+        <div style={{ fontSize: 13, fontWeight: 700, color: T.textPrimary }}>🕒 Takipçilerin aktif saatleri</div>
+        <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4 }}>{hata ? `Aktif saatler alınamadı: ${hata}` : !v ? "Alınıyor…" : !yogun ? "Instagram bu hesap için aktif saat verisi vermedi (100 takipçinin altındaki hesaplarda verilmez)." : <>En yoğun: <b style={{ color: T.textPrimary, fontSize: 15 }}>{yogun.metin}</b> · {v.gun} günün ortalaması, Türkiye saati</>}</div>
+      </div>
+      {yogun && <Btn onClick={kopyala}>{kopya ? "✓ Kopyalandı" : "Müşteri için kopyala"}</Btn>}
+    </div>
+    {yogun && !ozet && <>
+      <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 120, marginTop: 12 }}>
+        {saatler.map((n, s) => { const y = yogun.saatler.includes(s); return <div key={s} title={`${saatAraligi(s)}: ortalama ${sayiYaz(n)} takipçi çevrimiçi`} style={{ flex: 1, height: `${Math.max(2, (n || 0) / enCok * 100)}%`, background: y ? "#F25124" : "#2D5BFF", opacity: y ? 1 : 0.55, borderRadius: "4px 4px 0 0" }} />; })}
+      </div>
+      <div style={{ display: "flex", gap: 3, marginTop: 4 }}>{saatler.map((_, s) => <div key={s} style={{ flex: 1, textAlign: "center", fontSize: 10, color: T.textMuted }}>{s % 3 === 0 ? ikiHane(s) : ""}</div>)}</div>
+    </>}
+  </div>;
+}
+
+// İzlenme karnesi: Instagram'ın öneride baktığı davranışlar, müşterinin kendi önceki aylarıyla karşılaştırılır
+// (genel geçer bir "iyi oran" yoktur, uydurulmaz). Oranlar gönderilerin kendi erişimine göredir.
+function IzlenmeKarnesi({ client, ig, ay, medya, ozet, eksik }) {
+  const { yogun } = useAktifSaat(client.id, ig);
+  const akis = medya.filter(x => x.tur !== "story");
+  if (!akis.length) return null;
+  const t = (k) => akis.reduce((s, x) => s + (Number(x[k]) || 0), 0);
+  const erisim = t("erisim");
+  const onceki = (ozet || []).filter(o => o.veriVar && o.ay < ay && o.gonderiErisim > 0);
+  const oE = onceki.reduce((s, o) => s + o.gonderiErisim, 0), oOran = (k) => oE ? onceki.reduce((s, o) => s + (o[k] || 0), 0) / oE * 1000 : null;
+  const oran = (k) => erisim ? t(k) / erisim * 1000 : null;
+  const [yil, ayNo] = ay.split("-").map(Number), gunSayisi = (y, m) => new Date(y, m, 0).getDate();
+  const gecen = ay === kacay(0) ? new Date().getDate() : gunSayisi(yil, ayNo);
+  const haftalik = medya.length / gecen * 7;
+  const oGun = onceki.reduce((s, o) => { const [y, m] = o.ay.split("-").map(Number); return s + gunSayisi(y, m); }, 0);
+  const izl = akis.filter(x => x.izlemeSn > 0), izlTop = izl.reduce((s, x) => s + (Number(x.goruntulenme) || 1), 0);
+  const denk = yogun ? akis.filter(x => yogunaDenkMi(yogun, new Date(x.zaman).getHours())).length : 0;
+  const sy = (n) => n === null ? "—" : n.toLocaleString("tr-TR", { maximumFractionDigits: 1 });
+  const satirlar = [
+    { ad: "Arkadaşa gönderme", deger: sy(oran("paylasim")), birim: "her 1.000 kişide", simdi: oran("paylasim"), once: oOran("paylasimSayisi"), ne: "Yeni kişilere ulaşmada en etkili davranışlardan biri. “Bunu ona da atayım” dedirten içerik yapın: yerel bilgi, komik durum, işe yarar ipucu." },
+    izl.length ? { ad: "Reels izlenme süresi", deger: sy(izl.reduce((s, x) => s + x.izlemeSn * (Number(x.goruntulenme) || 1), 0) / izlTop), birim: "saniye, ortalama", ne: "İlk 3 saniyede sonucu ya da en ilginç kareyi gösterin; logo ve selamlamayla başlamayın. Boş saniyeleri kesin." } : null,
+    { ad: "Beğeni", deger: sy(oran("begeni")), birim: "her 1.000 kişide", simdi: oran("begeni"), once: oOran("begeni"), ne: "Mevcut takipçiye daha çok görünmeyi destekler. İnsan yüzü, gerçek mekân ve net bir konu deneyin." },
+    { ad: "Kaydetme", deger: sy(oran("kaydetme")), birim: "her 1.000 kişide", simdi: oran("kaydetme"), once: oOran("kaydetme"), ne: "Tarif, liste, fiyat rehberi, adım adım anlatım gibi sonra bakılacak içerikler kaydedilir." },
+    { ad: "Paylaşım sıklığı", deger: sy(haftalik), birim: "haftada", simdi: haftalik, once: oGun ? onceki.reduce((s, o) => s + o.paylasim, 0) / oGun * 7 : null, ne: "Bir hafta yoğun, bir hafta boş yerine haftaya eşit dağıtın." },
+    yogun ? { ad: "Doğru saatte paylaşım", deger: `${denk}/${akis.length}`, birim: `paylaşım ${yogun.metin} arasında ya da 1 saat öncesinde`, ne: "Saat tek başına izlenme getirmez; iyi içeriğin ilk ilgisini hızlandırabilir. Önemli paylaşımları bu aralığa koyun." } : null,
+  ].filter(Boolean);
+  return <div style={{ border: `1px solid ${T.border}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
+    <div style={{ fontSize: 13, fontWeight: 700, color: T.textPrimary }}>🚀 İzlenme karnesi · {ayYaz(ay)}</div>
+    <div style={{ fontSize: 12, color: T.textMuted, margin: "4px 0 12px", lineHeight: 1.5 }}>Instagram'ın içeriği başkalarına önerirken baktığı davranışlar. Oklar bu müşterinin önceki aylarına göre{eksik > 0 ? " (önceki aylar hesaplanıyor)" : ""}. Reklam verilen paylaşımlar oranları düşürebilir.</div>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(240px,100%),1fr))", gap: 10 }}>
+      {satirlar.map(x => { const f = x.once > 0 && x.simdi !== null ? Math.round((x.simdi / x.once - 1) * 100) : null; return <div key={x.ad} style={{ background: T.bgInput, borderRadius: 10, padding: 12 }}>
+        <div style={{ fontSize: 12, color: T.textSecondary }}>{x.ad}</div>
+        <div style={{ marginTop: 3 }}><b style={{ fontSize: 19, color: T.textPrimary }}>{x.deger}</b> <span style={{ fontSize: 11.5, color: T.textMuted }}>{x.birim}</span></div>
+        {f !== null && <div style={{ fontSize: 11.5, fontWeight: 700, marginTop: 2, color: Math.abs(f) < 10 ? T.textMuted : f > 0 ? T.greenText : T.redText }}>{Math.abs(f) < 10 ? "• önceki aylarla aynı düzeyde" : `${f > 0 ? "▲ %" : "▼ %"}${Math.abs(f)} önceki aylara göre`}</div>}
+        <div style={{ fontSize: 11.5, color: T.textSecondary, marginTop: 6, lineHeight: 1.5 }}>{x.ne}</div>
+      </div>; })}
+    </div>
+  </div>;
+}
+
+// Planlama penceresinde: seçilen türe göre "daha çok izlenme" kontrolü. Yalnız hatırlatır, planlamayı engellemez.
+function IzlenmeKontrol({ form, olculer, yogun }) {
+  const reels = form.icerik_turu === "reels" || (form.icerik_turu === "post" && olculer.some(o => o?.sure));
+  const etiket = (form.aciklama.match(/#[\p{L}\p{N}_]+/gu) || []).length;
+  const saat = form.saat ? Number(form.saat.slice(0, 2)) : null;
+  const uyar = [
+    yogun && saat !== null && !yogunaDenkMi(yogun, saat) && `Seçilen saat (${form.saat}) takipçilerin en yoğun olduğu ${yogun.metin} aralığının dışında.`,
+    form.icerik_turu !== "story" && etiket > 5 && `${etiket} etiket var. Konuyla ilgili en çok 5 etiket yeterli; fazlası izlenme getirmez.`,
+    reels && olculer.some(o => o?.sure > 180) && "Video 3 dakikadan uzun; Instagram uzun Reels'i yeni kişilere önermeyebilir.",
+    olculer.some(o => o?.sure && Math.min(o.en, o.boy) < 720) && "Video çözünürlüğü düşük; Instagram düşük çözünürlüklü videoyu daha az gösterir.",
+  ].filter(Boolean);
+  const liste = form.icerik_turu === "story" ? ["Anket, soru ya da mesaj çağrısı var mı?", "İlk karede ne anlatıldığı belli mi?"]
+    : [reels ? "İlk 3 saniyede en ilginç an ya da sonuç görünüyor mu?" : "İlk görselde konu tek bakışta anlaşılıyor mu?", reels && "Sessiz izleyen anlıyor mu? (ekranda yazı)", reels && "Ses ya da müzik var mı? Sessiz video daha az gösterilir.", "Başka uygulamanın logosu (TikTok, CapCut) yok, değil mi?", "Birinin arkadaşına göndermek isteyeceği bir şey var mı?"].filter(Boolean);
+  return <div style={{ fontSize: 11.5, lineHeight: 1.6, padding: "10px 12px", borderRadius: 9, background: T.bgInput, color: T.textSecondary, marginBottom: 10 }}>
+    <b style={{ color: T.textPrimary }}>🚀 Daha çok izlenme için</b>
+    {uyar.map(u => <div key={u} style={{ color: T.amberText || T.textPrimary, fontWeight: 600 }}>⚠ {u}</div>)}
+    {liste.map(l => <div key={l}>• {l}</div>)}
   </div>;
 }
 
