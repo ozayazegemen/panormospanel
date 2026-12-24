@@ -1232,6 +1232,9 @@ function Avatar({initials,color,size=36}) {
   return <div style={{width:size,height:size,borderRadius:"50%",flexShrink:0,background:`${color}22`,border:`1.5px solid ${color}55`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:size*0.32,fontWeight:600,color,letterSpacing:"0.02em"}}>{initials}</div>;
 }
 
+// Bu ay paylaşılanlar: planlayıcıdan çıkanlar + görevlerde "paylaşıldı" diye işaretlenenler
+const buAyPaylasim = (liste) => { const s = new Date(); return (liste || []).reduce((t, c) => t + (c.publishesList || []).reduce((n, p) => { const d = new Date(p.publishedAt || 0); return n + (d.getFullYear() === s.getFullYear() && d.getMonth() === s.getMonth() ? (p.quantity || 1) : 0); }, 0), 0); };
+
 // Müşterinin yuvarlak simgesi: logosu varsa logo, yoksa (ya da açılmazsa) baş harfleri
 function MusteriSimge({ client, size = 38, dolu = false, bos = "" }) {
   const logo = client?.logoUrl || "";
@@ -1525,7 +1528,7 @@ function ClientsPage({clients,setClients,allClients,perms,currentStaff}) {
       <StatCard label="Aktif Müşteri" value={filteredClients.length} sub={`Toplam: ${clients.length}`} />
       {perms.companyFinance && <StatCard label="Toplam Ciro" value={fmtMoney(totalRevenue)} color={T.indigoText} sub="Tüm zamanlar" />}
       {perms.companyFinance && <StatCard label="Tahsilat Bekleyen" value={fmtMoney(pendingRevenue)} color={T.amberText} sub={`${overdueCount} gecikmiş`} />}
-      <StatCard label="Bu Ay Paylaşım" value={filteredClients.reduce((s,c)=>s+c.posts.filter(p=>p.status==="done").length,0)} color={T.greenText} sub="Yayınlanan" />
+      <StatCard label="Bu Ay Paylaşım" value={buAyPaylasim(filteredClients)} color={T.greenText} sub="Yayınlanan" />
     </div>
 
     <div style={{display:"flex",gap:12,marginBottom:20,flexWrap:"wrap"}}>
@@ -5864,7 +5867,7 @@ async function raporPanelOzeti({ clients, staff, tasks, perms, totalRevenue, pai
   const kpi = [
     { etiket: "Aktif müşteri", deger: clients.length, renk: "#2D5BFF" },
     { etiket: "Çalışan", deger: staff.length, renk: "#7B3FF2" },
-    { etiket: "Tamamlanan paylaşım", deger: totalPosts, renk: "#FF2E88" },
+    { etiket: "Bu ay paylaşım", deger: totalPosts, renk: "#FF2E88" },
   ];
   if (finans) kpi.push(
     { etiket: "Aylık gelir (anlaşmalar)", deger: fmtMoney(monthlyTotal), renk: "#F25124" },
@@ -5967,7 +5970,7 @@ function DashboardPage({clients, staff, tasks, setPage, perms, allClients, allSt
   const paidRevenue = clients.reduce((s,c)=>s+c.invoices.filter(i=>i.status==="paid").reduce((ss,i)=>ss+i.total,0),0);
   const pendingRevenue = totalRevenue - paidRevenue;
   const monthlyTotal = clients.reduce((s,c)=>s+c.monthlyFee,0);
-  const totalPosts = clients.reduce((s,c)=>s+c.posts.filter(p=>p.status==="done").length,0);
+  const totalPosts = buAyPaylasim(clients);
   const doneTasks = tasks.filter(t=>t.col==="done").length;
   const activeTasks = tasks.filter(t=>t.col!=="done").length;
   const taskProgress = tasks.length > 0 ? Math.round((doneTasks/tasks.length)*100) : 0;

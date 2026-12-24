@@ -3,6 +3,7 @@
 //   GET  ?islem=istatistik&client=<id>&ay=YYYY-MM[&ig=<hesap>] → müşterinin Instagram istatistikleri (ig: müşterinin ek hesaplarından biri; boşsa birincil)
 //   GET  ?islem=ozet&client=<id>&ay=YYYY-MM&adet=6[&ig=<hesap>] → son aylar özeti (grafik, önceki aya göre değişim)
 //   GET  ?islem=aktif-saat&client=<id>[&ig=<hesap>] → takipçilerin çevrimiçi olduğu saatler (son 30 gün, Türkiye saati)
+//   GET  ?islem=paylasimlar&client=<id>&bas=<ISO> → müşterinin bütün hesaplarında o andan beri paylaşılanlar (en çok 40 gün)
 //   GET  ?islem=musteri-hesaplar&client=<id> → müşterinin bağlı hesapları (birincil + ek)
 //   GET  ?islem=gorsel&url=<instagram görseli> → görseli base64 döndürür (PDF rapor için)
 //   POST { islem: "simdi", id }  → bir paylaşımı beklemeden ilerletir (Şimdi paylaş / Tekrar dene)
@@ -14,7 +15,7 @@ const { yetkili } = require("../lib/auth.cjs");
 const { durumYaz, isImzasi } = require("../lib/yapay-zeka.cjs");
 const { reklamListesi } = require("../lib/icerik-analiz.cjs");
 const { elleYaz } = require("../lib/reklamli.cjs");
-const { calistir, hesaplar, istatistikOnbellekli, aylikOzet, aktifSaatler, musteriHesaplari, musterileriOku } = require("../lib/planlayici.cjs");
+const { calistir, hesaplar, istatistikOnbellekli, aylikOzet, aktifSaatler, paylasimListesi, musteriHesaplari, musterileriOku } = require("../lib/planlayici.cjs");
 const { veritabani } = require("../lib/qr-abonelik.cjs");
 
 const YANIT = (statusCode, govde) => ({ statusCode, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, body: JSON.stringify(govde) });
@@ -50,6 +51,15 @@ exports.handler = async (event) => {
         const q = event.queryStringParameters || {};
         if (!/^[0-9a-f-]{36}$/i.test(q.client || "")) return YANIT(400, { error: "Eksik bilgi" });
         return YANIT(200, await reklamListesi(q.client, q.ig || null, q.yenile === "1"));
+      }
+      if (islem === "paylasimlar") {
+        const q = event.queryStringParameters || {}, bas = new Date(q.bas || "");
+        if (!/^[0-9a-f-]{36}$/i.test(q.client || "") || isNaN(bas)) return YANIT(400, { error: "Eksik bilgi" });
+        const [m] = await musterileriOku(veritabani(), `id=eq.${q.client}`);
+        const liste = musteriHesaplari(m), sinir = new Date(Math.max(bas.getTime(), Date.now() - 40 * 86400e3));
+        const hatalar = [];
+        const sonuc = await Promise.all(liste.map(h => paylasimListesi(h.id, sinir).then(l => l.map(x => ({ ...x, hesap: h.id })), e => { hatalar.push(`@${h.kullanici || h.id}: ${e.message}`); return []; })));
+        return YANIT(200, { bagli: liste.length > 0, paylasimlar: sonuc.flat(), hatalar });
       }
       if (islem === "aktif-saat") {
         const q = event.queryStringParameters || {};

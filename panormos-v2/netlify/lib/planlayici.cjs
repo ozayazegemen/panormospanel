@@ -325,6 +325,27 @@ async function hesaplar() {
   }));
 }
 
+// Hesapta verilen andan bu yana paylaşılan her şey (planlayıcı dışından paylaşılanlar dahil) + şu an yayındaki hikayeler.
+// Süresi dolmuş hikayeleri Instagram vermez.
+async function paylasimListesi(igId, bas) {
+  const alanlar = "id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url";
+  const liste = [];
+  let yol = `/${igId}/media?fields=${alanlar}&limit=50`;
+  for (let sayfa = 0; sayfa < 6 && yol; sayfa++) {
+    const j = await graph(yol);
+    const yeni = (j.data || []).filter(x => new Date(x.timestamp) >= bas);
+    liste.push(...yeni);
+    // Sabitlenen eski gönderi başta gelebilir; ancak sayfada hiç yeni kalmayınca durulur
+    if (!yeni.length || !j.paging?.next) break;
+    const n = new URL(j.paging.next); n.searchParams.delete("access_token");
+    yol = n.pathname.replace(/^\/v[0-9.]+/, "") + n.search;
+  }
+  let hikaye = [];
+  try { hikaye = (await graph(`/${igId}/stories?fields=${alanlar}`)).data || []; } catch (e) { /* hikaye izni yoksa gönderiler yine gelir */ }
+  const satir = (x, tur) => ({ id: x.id, tur, zaman: x.timestamp, aciklama: String(x.caption || "").slice(0, 300), baglanti: x.permalink || null, resim: x.thumbnail_url || (x.media_type === "VIDEO" ? null : x.media_url) || null });
+  return [...liste.map(x => satir(x, x.media_type === "CAROUSEL_ALBUM" ? "carousel" : x.media_type === "VIDEO" ? "reels" : "post")), ...hikaye.map(x => satir(x, "story"))];
+}
+
 // Müşterinin Instagram istatistikleri: hesap özeti + seçilen aydaki paylaşımların sayıları
 // ay: "YYYY-MM". Gerekli izin: instagram_manage_insights
 async function istatistik(igId, ay) {
@@ -503,4 +524,4 @@ async function aylikOzet(clientId, igId, ay, adet = 6, birincil = true) {
   return { aylar: aylar.map(a => ayOzeti(a, (onbellek.find(c => c.ay === a) || {}).veri || null)), eksik: Math.max(0, eksikler.length - (hesaplanan ? 1 : 0)) };
 }
 
-module.exports = { calistir, hesaplar, istatistik, istatistikOnbellekli, aylikOzet, aktifSaatler, takipciArsivle, imzaliBaglanti, graph, musteriHesaplari, musterileriOku };
+module.exports = { calistir, hesaplar, istatistik, istatistikOnbellekli, aylikOzet, aktifSaatler, paylasimListesi, takipciArsivle, imzaliBaglanti, graph, musteriHesaplari, musterileriOku };

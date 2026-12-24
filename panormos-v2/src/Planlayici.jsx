@@ -710,10 +710,15 @@ export function StudyoPage({ clients, setClients, currentStaff, Asistan }) {
   </div>;
 }
 
-// Müşteri kartı → Paylaşımlar: planlayıcıdan çıkan paylaşımlar, gerçek paylaşım tarihi ve saatiyle.
-// Ayrı kayıt tutulmaz, doğrudan planlayıcının kendi kayıtları okunur; yeni paylaşım çıkınca kendiliğinden eklenir.
+// Müşteri kartı → Paylaşımlar. Üç kaynak birleşir, aynı paylaşım iki kez görünmez:
+//   1) planlayıcıdan çıkanlar (bütün geçmiş)
+//   2) bu ay doğrudan Instagram'dan paylaşılanlar (Instagram'ın kendi listesinden)
+//   3) bu ay görevlerde "paylaşıldı" diye işaretlenenler: yalnız Instagram'dan görülemeyenler (hikaye, başka platform, hesabı bağlı olmayan müşteri)
+const igPaylasimBellek = new Map(); // client_id → { zaman, veri }
+const DIS_PLATFORM = { instagram: "Instagram", ig: "Instagram", facebook: "Facebook", fb: "Facebook", tiktok: "TikTok", tt: "TikTok", youtube: "YouTube", yt: "YouTube" };
 export function PlanlayiciPaylasimlari({ client }) {
-  const [liste, setListe] = useState(null);
+  const [planli, setListe] = useState(null);
+  const [ig, setIg] = useState(null); // null: sorgulanıyor
   const [hata, setHata] = useState("");
   const [bag, setBag] = useState(null);
   const [adet, setAdet] = useState(20);
@@ -721,16 +726,48 @@ export function PlanlayiciPaylasimlari({ client }) {
   useEffect(() => {
     let iptal = false;
     const al = async () => {
-      const { data, error } = await supabase.from("planli_paylasimlar").select("id,ig_user_id,icerik_turu,aciklama,dosyalar,zaman,paylasildi_at,baglanti")
+      const { data, error } = await supabase.from("planli_paylasimlar").select("id,ig_user_id,icerik_turu,aciklama,dosyalar,zaman,paylasildi_at,baglanti,ig_medya_id,meta")
         .eq("client_id", client.id).eq("durum", "paylasildi").order("zaman", { ascending: false }).limit(1000);
       if (iptal) return;
       if (error) { setHata(error.message); return; }
-      setHata(""); setListe((data || []).sort((a, b) => new Date(b.paylasildi_at || b.zaman) - new Date(a.paylasildi_at || a.zaman)));
+      setHata(""); setListe(data || []);
     };
     al(); const t = setInterval(al, 60000);
     supabase.from("clients").select("id,ig_user_id,ig_kullanici_adi,ig_ek_hesaplar").eq("id", client.id).maybeSingle().then(({ data }) => { if (!iptal) setBag(data || null); });
+    (async () => {
+      const b = igPaylasimBellek.get(client.id);
+      if (b && Date.now() - b.zaman < 5 * 60000) { setIg(b.veri); return; }
+      const ayBasi = new Date(); ayBasi.setDate(1); ayBasi.setHours(0, 0, 0, 0);
+      try {
+        const r = await panelFetch(`/.netlify/functions/planlayici?islem=paylasimlar&client=${client.id}&bas=${encodeURIComponent(ayBasi.toISOString())}`);
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || r.status);
+        if (!j.hatalar?.length) igPaylasimBellek.set(client.id, { zaman: Date.now(), veri: j });
+        if (!iptal) setIg(j);
+      } catch (e) { if (!iptal) setIg({ bagli: true, paylasimlar: [], hatalar: [String(e.message || e)] }); }
+    })();
     return () => { iptal = true; clearInterval(t); };
   }, [client.id]);
+  const liste = useMemo(() => {
+    if (!planli) return null;
+    const an = (z) => new Date(z).getTime(), dis = ig?.paylasimlar || [], eslesen = new Set();
+    const cikan = planli.map(p => {
+      const z = p.paylasildi_at || p.zaman;
+      const e = dis.find(x => !eslesen.has(x.id) && ((p.ig_medya_id && String(p.ig_medya_id) === String(x.id)) || (p.baglanti && p.baglanti === x.baglanti)))
+        || (!p.ig_medya_id && dis.find(x => !eslesen.has(x.id) && x.tur === p.icerik_turu && Math.abs(an(x.zaman) - an(z)) < 10 * 60000));
+      if (e) eslesen.add(e.id);
+      return { ...p, z, igResim: e?.resim || "", baglanti: p.baglanti || e?.baglanti || null };
+    });
+    const disaridan = dis.filter(x => !eslesen.has(x.id)).map(x => ({ id: "ig" + x.id, z: x.zaman, icerik_turu: x.tur, aciklama: x.aciklama, baglanti: x.baglanti, ig_user_id: x.hesap, igResim: x.resim || "", kaynak: "Instagram'dan paylaşıldı" }));
+    const buAy = ayAnahtari(new Date());
+    const isaretli = !ig ? [] : (client.publishesList || []).filter(k => {
+      if (!k.publishedAt || ayAnahtari(k.publishedAt) !== buAy) return false;
+      const insta = DIS_PLATFORM[k.platform] === "Instagram";
+      if (insta && ig.bagli && k.contentType !== "story") return false; // Instagram listesinde zaten var
+      return !(insta && planli.some(p => String(p.meta?.publish_kayit) === String(k.id) || (p.icerik_turu === k.contentType && Math.abs(an(p.paylasildi_at || p.zaman) - an(k.publishedAt)) < 2 * 60000)));
+    }).map(k => ({ id: "k" + k.id, z: k.publishedAt, icerik_turu: k.contentType, adet: k.quantity || 1, kaynak: `Görevde "paylaşıldı" işaretlendi`, platform: DIS_PLATFORM[k.platform] === "Instagram" ? "" : DIS_PLATFORM[k.platform] || k.platform }));
+    return [...cikan, ...disaridan, ...isaretli].sort((a, b) => an(b.z) - an(a.z));
+  }, [planli, ig, client.publishesList]);
   const gorunen = (liste || []).slice(0, adet);
   const resimYolu = (p) => { const d = (p.dosyalar || [])[0]; return d ? d.kapak || (d.tur === "video" ? "" : d.yol) || "" : ""; };
   const yollar = [...new Set(gorunen.map(resimYolu).filter(Boolean))].join("|");
@@ -748,26 +785,31 @@ export function PlanlayiciPaylasimlari({ client }) {
 
   if (hata) return <div style={{ fontSize: 13, color: T.redText, padding: 14 }}>Paylaşımlar okunamadı: {hata}</div>;
   if (!liste) return <div style={{ fontSize: 13, color: T.textMuted, padding: 14 }}>Yükleniyor…</div>;
-  if (!liste.length) return <div style={{ textAlign: "center", padding: "30px 0", color: T.textMuted, fontSize: 13 }}>Planlayıcıdan henüz paylaşım çıkmadı. Çıkınca burada kendiliğinden görünür.</div>;
+  const uyari = ig?.hatalar?.length ? <div style={{ fontSize: 12.5, color: T.amberText, background: T.amberDim, borderRadius: 8, padding: "8px 12px", marginBottom: 10 }}>Instagram'dan doğrudan paylaşılanlar alınamadı: {ig.hatalar.join(" · ")}</div>
+    : ig && !ig.bagli ? <div style={{ fontSize: 12.5, color: T.textMuted, background: T.bgInput, borderRadius: 8, padding: "8px 12px", marginBottom: 10 }}>Bu müşterinin Instagram hesabı bağlı değil; planlayıcı dışında paylaşılanlar görünmez.</div>
+    : !ig ? <div style={{ fontSize: 12.5, color: T.textMuted, marginBottom: 6 }}>Instagram'daki paylaşımlar alınıyor…</div> : null;
+  if (!liste.length) return <div>{uyari}{ig && <div style={{ textAlign: "center", padding: "30px 0", color: T.textMuted, fontSize: 13 }}>Bu ay paylaşım yok.</div>}</div>;
   const ayAdi = (z) => { const d = new Date(z); return `${AYLAR[d.getMonth()]} ${d.getFullYear()}`; };
   const cokHesap = musteriHesaplari(bag).length > 1;
   let sonAy = "";
   return <div>
+    {uyari}
     {gorunen.map(p => {
-      const z = p.paylasildi_at || p.zaman, d = new Date(z), ay = ayAdi(z), yeniAy = ay !== sonAy; sonAy = ay;
-      const tur = TURLER.find(t => t.id === p.icerik_turu), src = resim[resimYolu(p)];
+      const z = p.z, d = new Date(z), ay = ayAdi(z), yeniAy = ay !== sonAy; sonAy = ay;
+      const tur = TURLER.find(t => t.id === p.icerik_turu), src = resim[resimYolu(p)] || p.igResim;
       return <div key={p.id}>
-        {yeniAy && <div style={{ fontSize: 12.5, fontWeight: 700, color: T.textSecondary, margin: "14px 0 8px" }}>{ay} · {liste.filter(x => ayAdi(x.paylasildi_at || x.zaman) === ay).length} paylaşım</div>}
+        {yeniAy && <div style={{ fontSize: 12.5, fontWeight: 700, color: T.textSecondary, margin: "14px 0 8px" }}>{ay} · {liste.filter(x => ayAdi(x.z) === ay).reduce((t, x) => t + (x.adet || 1), 0)} paylaşım</div>}
         <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "10px 14px", marginBottom: 8, background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: 10, flexWrap: "wrap" }}>
           <div style={{ width: 44, height: 56, borderRadius: 8, background: T.bgInput, overflow: "hidden", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20 }}>
-            {src ? <img src={src} alt="" loading="lazy" onError={() => setResim(o => ({ ...o, [resimYolu(p)]: "" }))} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : tur?.ikon}
+            {src ? <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={e => { e.currentTarget.style.visibility = "hidden"; }} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : tur?.ikon}
           </div>
           <div style={{ minWidth: 150 }}>
             <div style={{ fontSize: 13.5, fontWeight: 700, color: T.textPrimary }}>{d.toLocaleDateString("tr-TR", { day: "numeric", month: "long", weekday: "long" })}</div>
             <div style={{ fontSize: 13, color: T.textSecondary, marginTop: 2 }}>Saat {yerelSaat(z)}</div>
           </div>
           <div style={{ flex: 1, minWidth: 160 }}>
-            <div style={{ fontSize: 12.5, fontWeight: 600, color: T.textPrimary }}>{tur?.label || turAdi(p.icerik_turu)}{cokHesap && <span style={{ color: T.textMuted, fontWeight: 500 }}> · {hesapAdi(bag, p.ig_user_id)}</span>}</div>
+            <div style={{ fontSize: 12.5, fontWeight: 600, color: T.textPrimary }}>{p.platform ? p.platform + " · " : ""}{tur?.label || turAdi(p.icerik_turu)}{p.adet > 1 ? ` · ${p.adet} adet` : ""}{cokHesap && !String(p.id).startsWith("k") && <span style={{ color: T.textMuted, fontWeight: 500 }}> · {hesapAdi(bag, p.ig_user_id)}</span>}</div>
+            {p.kaynak && <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 2 }}>{p.kaynak}</div>}
             {p.aciklama && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{p.aciklama}</div>}
           </div>
           {/* Hikaye 24 saat sonra Instagram'dan kalkar, bağlantısı açılmaz */}
