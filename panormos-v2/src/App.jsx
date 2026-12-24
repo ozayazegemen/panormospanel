@@ -4,10 +4,9 @@ import QrMenu from "./QrMenu.jsx";
 import QrMenuPage from "./QrMenuPanel.jsx";
 import Kartvizit, { EkipSayfasi } from "./Kartvizit.jsx";
 import KartvizitPage from "./KartvizitPanel.jsx";
-import PlanlayiciPage, { InstagramIstatistik, GorselStudyosu, AktifSaatler } from "./Planlayici.jsx";
+import PlanlayiciPage, { InstagramIstatistik, StudyoPage, AktifSaatler } from "./Planlayici.jsx";
 import ReklamlarPage from "./Reklamlar.jsx";
 import RaporlarPage from "./Raporlar.jsx";
-import AfisStudyoPage from "./AfisStudyo.jsx";
 import OnayPage, { useOnay } from "./Onay.jsx";
 import NotlarPage, { useNotlar, BanaNotlar, zamanYaz } from "./Notlar.jsx";
 import { QrMusteriGiris, QrMusteriPanelSayfa, QrMusteriKayit } from "./QrMusteri.jsx";
@@ -1943,7 +1942,7 @@ function ClientDetail({client,currentTab,setTab,clients,setClients,setModal,setF
   const [mailModal, setMailModal] = useState(false);
   
   // Faturalar sekmesi sadece finansal yetkisi olana görünür
-  const baseTabs=[{id:"overview",lbl:"Özet"},{id:"posts",lbl:"Paylaşımlar"},{id:"calendar",lbl:"Takvim"},{id:"insta",lbl:"📈 Instagram"},{id:"ai",lbl:"✨ Asistan"},{id:"studyo",lbl:"🎨 Stüdyo"}];
+  const baseTabs=[{id:"overview",lbl:"Özet"},{id:"posts",lbl:"Paylaşımlar"},{id:"calendar",lbl:"Takvim"},{id:"insta",lbl:"📈 Instagram"},{id:"ai",lbl:"✨ Asistan"}];
   const tabs = perms.finance ? [...baseTabs, {id:"invoices",lbl:"Faturalar"}, {id:"contract",lbl:"📜 Sözleşme"}] : baseTabs;
 
   // Yetkisi olmayan biri faturalar sekmesindeyse özete al
@@ -2047,7 +2046,6 @@ function ClientDetail({client,currentTab,setTab,clients,setClients,setModal,setF
       {safeTab==="calendar"&&<ClientCalendar client={client}/>}
       {safeTab==="insta"&&<InstagramIstatistik client={client} currentStaff={currentStaff}/>}
       {safeTab==="ai"&&<ClientAI client={client}/>}
-      {safeTab==="studyo"&&<GorselStudyosu client={client} currentStaff={currentStaff} setClients={setClients}/>}
       {safeTab==="invoices"&&perms.finance&&<ClientInvoices client={client}/>}
       {safeTab==="contract"&&perms.finance&&<ClientContractTab client={client} currentStaff={currentStaff}/>}
     </div>
@@ -6918,7 +6916,7 @@ const NAV=[
   {id:"emlakpanelim",label:"Emlak Panelim",icon:"🏘️"},
   {id:"onay",label:"Onay",icon:"✅"},
   {id:"raporlar",label:"Raporlar",icon:"📈"},
-  {id:"afis",label:"Tasarım Stüdyosu",icon:"🎞️"},
+  {id:"afis",label:"Tasarım Stüdyosu",icon:"🎨"},
 ];
 
 // Menü bölümleri (sırası ve başlıkları)
@@ -15612,7 +15610,7 @@ export default function App() {
       <div style={{flex:1,overflow:"auto",padding:isMobile?14:"28px 32px"}}>
         {page==="dashboard"&&<DashboardPage clients={clients} staff={staff} tasks={tasks} setPage={setPage} perms={perms} allClients={allClients} allStaff={allStaff} refreshData={refreshData} currentStaff={currentStaff} notBilgi={notBilgi}/>}
         {page==="raporlar"&&perms.isAdmin&&<RaporlarPage/>}
-        {page==="afis"&&<AfisStudyoPage clients={clients} currentStaff={currentStaff}/>}
+        {page==="afis"&&<StudyoPage clients={clients} setClients={setClients} currentStaff={currentStaff}/>}
         {page==="onay"&&perms.isAdmin&&<OnayPage onay={onay}/>}
         {page==="notlar"&&<NotlarPage notBilgi={notBilgi} clients={clients} staff={staff} currentStaff={currentStaff} perms={perms}/>}
         {page==="clients"&&<ClientsPage clients={clients} setClients={setClients} allClients={allClients} perms={perms} currentStaff={currentStaff}/>}

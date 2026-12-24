@@ -679,7 +679,7 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
 }
 
 // ─────────────────────────────────────────────
-// Görsel Stüdyosu (Müşteri sayfası → "Stüdyo" sekmesi): Nano Banana (Gemini), ChatGPT (OpenAI),
+// Görsel Stüdyosu (menüdeki Tasarım Stüdyosu sayfası): Nano Banana (Gemini), ChatGPT (OpenAI),
 // Higgsfield Soul (görsel) ve Kling (görselden video). Logo / fotoğraf yüklenip referans verilir,
 // üretilen görsel canlandırılabilir; sonuçlar müşterinin Medya'sına kaydedilir (client-media deposu).
 // ─────────────────────────────────────────────
@@ -693,7 +693,18 @@ const SAGLAYICI_IPUCU = {
 const MUSTERI_DEPO = "client-media";
 const boyutYaz = (b) => b ? (b / 1048576).toFixed(2) + " MB" : "";
 
-export function GorselStudyosu({ client, currentStaff, setClients }) {
+// Tasarım Stüdyosu sayfası: müşteri seçilir, üretilenler o müşterinin Medya'sına kaydedilir
+export function StudyoPage({ clients, setClients, currentStaff }) {
+  const [id, setId] = useState("");
+  const client = (clients || []).find(c => c.id === id);
+  return <div style={{ maxWidth: 1000 }}>
+    <FormField label="Müşteri"><Select value={id} onChange={e => setId(e.target.value)}><option value="">Müşteri seçin</option>{(clients || []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></FormField>
+    {client ? <GorselStudyosu key={client.id} client={client} currentStaff={currentStaff} setClients={setClients} />
+      : <div style={{ fontSize: 13.5, color: T.textMuted, padding: 16, background: T.bgInput, borderRadius: 12 }}>Görsel ya da video üretmek için önce müşteriyi seçin. Ürettikleriniz o müşterinin medyasına kaydedilir.</div>}
+  </div>;
+}
+
+function GorselStudyosu({ client, currentStaff, setClients }) {
   const [bilgi, setBilgi] = useState(null);
   const [saglayici, setSaglayici] = useState("");
   const [konu, setKonu] = useState("");
