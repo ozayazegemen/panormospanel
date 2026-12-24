@@ -770,7 +770,8 @@ export function PlanlayiciPaylasimlari({ client }) {
             <div style={{ fontSize: 12.5, fontWeight: 600, color: T.textPrimary }}>{tur?.label || turAdi(p.icerik_turu)}{cokHesap && <span style={{ color: T.textMuted, fontWeight: 500 }}> · {hesapAdi(bag, p.ig_user_id)}</span>}</div>
             {p.aciklama && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 3, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{p.aciklama}</div>}
           </div>
-          {p.baglanti && <Btn onClick={() => window.open(p.baglanti, "_blank")} style={{ fontSize: 11.5, padding: "6px 11px" }}>Instagram'da aç</Btn>}
+          {/* Hikaye 24 saat sonra Instagram'dan kalkar, bağlantısı açılmaz */}
+          {p.baglanti && (p.icerik_turu !== "story" || Date.now() - d.getTime() < 86400000) && <Btn onClick={() => window.open(p.baglanti, "_blank")} style={{ fontSize: 11.5, padding: "6px 11px" }}>Instagram'da aç</Btn>}
         </div>
       </div>;
     })}
