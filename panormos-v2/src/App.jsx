@@ -1495,10 +1495,52 @@ function MusteriSimge({ client, size = 38, dolu = false, bos = "" }) {
 }
 
 const LOGO_TURLERI = ["image/png", "image/jpeg", "image/webp"];
+// Logoyu yuvarlağa hazırlar: kenardaki boşluğu atar, 512'lik kareye ortalar. Zemin logonun kendi zemini;
+// saydam logoda beyaz, logo beyazsa koyu. Kenarı düz renk olmayan görsel (fotoğraf) kırpılmadan sığdırılır.
+async function logoHazirla(dosya) {
+  const adres = URL.createObjectURL(dosya);
+  try {
+    const img = await new Promise((tamam, hata) => { const i = new Image(); i.onload = () => tamam(i); i.onerror = () => hata(new Error("Görsel açılamadı.")); i.src = adres; });
+    const tuval = (w, h) => { const t = document.createElement("canvas"); t.width = Math.max(1, Math.round(w)); t.height = Math.max(1, Math.round(h)); return t; };
+    const oran = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const kaynak = tuval(img.width * oran, img.height * oran), W = kaynak.width, H = kaynak.height;
+    const kc = kaynak.getContext("2d", { willReadFrequently: true });
+    kc.drawImage(img, 0, 0, W, H);
+    const px = kc.getImageData(0, 0, W, H).data;
+    const oku = (x, y) => { const i = (y * W + x) * 4; return [px[i], px[i + 1], px[i + 2], px[i + 3]]; };
+    const koseler = [oku(0, 0), oku(W - 1, 0), oku(0, H - 1), oku(W - 1, H - 1)];
+    const saydam = koseler.every(k => k[3] < 16);
+    const yakin = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < 36;
+    const duz = !saydam && koseler.every(k => k[3] > 240 && yakin(k, koseler[0]));
+    let x0 = 0, y0 = 0, x1 = W - 1, y1 = H - 1, zemin = "#fff", kirpildi = false;
+    if (saydam || duz) {
+      let a = W, b = H, c = -1, d = -1, isik = 0, adet = 0;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const p = oku(x, y);
+        if (saydam ? p[3] < 24 : yakin(p, koseler[0])) continue;
+        if (x < a) a = x; if (x > c) c = x; if (y < b) b = y; if (y > d) d = y;
+        isik += 0.3 * p[0] + 0.59 * p[1] + 0.11 * p[2]; adet++;
+      }
+      if (adet) { x0 = a; y0 = b; x1 = c; y1 = d; kirpildi = true; }
+      if (duz) zemin = `rgb(${koseler[0].slice(0, 3).join(",")})`;
+      else if (adet && isik / adet > 225) zemin = "#1A2B3F";
+    }
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, B = 512;
+    const olcek = kirpildi ? Math.min(B * 0.88 / Math.max(w, h), B * 1.12 / Math.hypot(w, h)) : B / Math.max(w, h);
+    const son = tuval(B, B), sc = son.getContext("2d");
+    sc.fillStyle = zemin; sc.fillRect(0, 0, B, B);
+    sc.imageSmoothingQuality = "high";
+    sc.drawImage(kaynak, x0, y0, w, h, (B - w * olcek) / 2, (B - h * olcek) / 2, w * olcek, h * olcek);
+    const blob = await new Promise(tamam => son.toBlob(tamam, "image/png"));
+    if (!blob) throw new Error("Görsel hazırlanamadı.");
+    return new File([blob], "logo.png", { type: "image/png" });
+  } finally { URL.revokeObjectURL(adres); }
+}
+
 async function musteriLogoKaydet(client, dosya, setClients) {
   try {
     if (dosya && !LOGO_TURLERI.includes(dosya.type)) throw new Error("Logo PNG, JPG ya da WEBP olmalı.");
-    const adres = dosya ? await gorselYukle(dosya, `musteri-logo/${client.id}`, 512) : null;
+    const adres = dosya ? await gorselYukle(await logoHazirla(dosya), `musteri-logo/${client.id}`, 512) : null;
     const { data, error } = await supabase.from("clients").update({ logo_url: adres }).eq("id", client.id).select("id");
     if (error) throw error;
     if (!data?.length) throw new Error("Bu müşteriyi değiştirme yetkiniz yok.");
