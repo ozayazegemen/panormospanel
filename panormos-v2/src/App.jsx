@@ -6,6 +6,7 @@ import Kartvizit, { EkipSayfasi } from "./Kartvizit.jsx";
 import KartvizitPage, { gorselYukle } from "./KartvizitPanel.jsx";
 import PlanlayiciPage, { InstagramIstatistik, StudyoPage, AktifSaatler, PlanlayiciPaylasimlari } from "./Planlayici.jsx";
 import ReklamlarPage from "./Reklamlar.jsx";
+import GelenKutusuPage from "./GelenKutusu.jsx";
 import RaporlarPage from "./Raporlar.jsx";
 import OnayPage, { useOnay } from "./Onay.jsx";
 import NotlarPage, { useNotlar, BanaNotlar, zamanYaz } from "./Notlar.jsx";
@@ -2136,7 +2137,7 @@ async function removeStaffAccess(staffId, kaydiSil = false) {
   return d;
 }
 
-async function askClaude({ prompt, system, messages, maxTokens }) {
+export async function askClaude({ prompt, system, messages, maxTokens }) {
   const r = await panelFetch("/.netlify/functions/claude", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt, system, messages, maxTokens }) });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
@@ -6748,6 +6749,7 @@ const NAV=[
   {id:"planlayici",label:"Paylaşım Planlayıcı",icon:"🗓️"},
   {id:"reklamlar",label:"Reklamlar",icon:"📣"},
   {id:"messages",label:"Mesajlar",icon:"💬"},
+  {id:"yorumlar",label:"Yorumlar ve DM",icon:"🗨️"},
   {id:"mail",label:"E-posta",icon:"📧"},
   {id:"blog",label:"Blog",icon:"✍️"},
   {id:"portfolyo",label:"Portfolyo",icon:"🎬"},
@@ -6769,7 +6771,7 @@ const NAV=[
 const NAV_GROUPS = [
   { label: "", ids: ["dashboard", "raporlar", "onay"] },
   { label: "İş Takibi", ids: ["clients", "leads", "gorusmeler", "calendar", "shoots", "tasks", "notlar", "planlayici", "reklamlar", "ideas", "afis"] },
-  { label: "İçerik ve İletişim", ids: ["messages", "mail", "blog", "portfolyo"] },
+  { label: "İçerik ve İletişim", ids: ["messages", "yorumlar", "mail", "blog", "portfolyo"] },
   { label: "Ürünlerimiz", ids: ["qrmenu", "kartvizit", "haber266", "veteriner", "emlakpanelim"] },
   { label: "Finans", ids: ["pricing", "accounting", "yearly"] },
   { label: "Yönetim", ids: ["inventory", "staff"] },
@@ -6796,6 +6798,7 @@ const NAV_ICON_PATHS = {
   reports: <path d="M4 20V10M10 20V4M16 20v-7M21 20H3" />,
   files: <path d="M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" />,
   messages: <path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-9l-5 4v-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" />,
+  yorumlar: <><path d="M4 4h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H11l-5 4v-4H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" /><path d="M8 9h8M8 12h5" /></>,
   mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></>,
   blog: <path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4M12 20h8" />,
   portfolyo: <><rect x="3" y="3" width="7.5" height="9" rx="1.5" /><rect x="13.5" y="3" width="7.5" height="5.5" rx="1.5" /><rect x="3" y="15" width="7.5" height="6" rx="1.5" /><rect x="13.5" y="11.5" width="7.5" height="9.5" rx="1.5" /></>,
@@ -15521,6 +15524,7 @@ export default function App() {
         {page==="ideas"&&<IdeasPage currentStaff={currentStaff} clients={clients}/>}
         {page==="tasks"&&<TasksPage tasks={tasks} setTasks={setTasks} clients={clients} staff={staff} refreshData={refreshData} currentStaff={currentStaff} perms={perms}/>}
         {page==="yearly"&&<YearlyBackupPage clients={clients} staff={staff} tasks={tasks} perms={perms}/>}
+        {page==="yorumlar"&&<GelenKutusuPage clients={clients} currentStaff={currentStaff}/>}
         {page==="messages"&&<MessagesPage currentStaff={currentStaff} staff={staff}/>}
         {page==="mail"&&<MailPage clients={allClients||clients} currentStaff={currentStaff} onUnreadChange={refreshUnreadMails}/>}
         {page==="accounting"&&<AccountingPage clients={clients} staff={staff} perms={perms}/>}

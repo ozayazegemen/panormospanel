@@ -412,6 +412,7 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
       const mbps = o.sure && o.boyut ? (o.boyut * 8 / o.sure / 1e6) : 0;
       const sinirMb = form.icerik_turu === "story" ? 100 : 300;
       if (o.en > 1920) uyarilar.push(`${no} ${o.en}×${o.boy}. Panel videoyu olduğu gibi gönderir, ama Instagram'ın panelden paylaşım sınırı 1920 piksel genişlik; reddedebilir.`);
+      if (form.icerik_turu === "story" && o.sure > 60.5) uyarilar.push(`${no} ${Math.round(o.sure)} saniye. Instagram hikâyede en çok 60 saniye kabul eder; bu video paylaşılamaz. Kısaltın ya da Reels olarak planlayın.`);
       if (o.boyut > sinirMb * 1048576) uyarilar.push(`${no} ${mbYaz(o.boyut)}. Instagram'ın ${form.icerik_turu === "story" ? "hikâye" : "Reels"} videosu sınırı ${sinirMb} MB; reddedebilir.`);
       if (mbps > 25) uyarilar.push(`${no} ${mbps.toFixed(0)} Mbps. Instagram'ın sınırı 25 Mbps; reddedebilir ya da kendisi sıkıştırabilir.`);
       if ((form.icerik_turu === "reels" || form.icerik_turu === "story") && Math.abs(o.en / o.boy - 9 / 16) > 0.02) uyarilar.push(`${no} dikey 9:16 değil (${o.en}×${o.boy}); Instagram kenarlarını kırpar ya da siyah bant ekler.`);
@@ -500,6 +501,13 @@ function PlanFormu({ form, setForm, musteriler, planlar, igBag, currentStaff, on
     if (buyuk) return swalAlert(`${buyuk.name} 1 GB'tan büyük; Instagram kabul etmez.`);
     if (!igBag[form.client_id]?.ig_user_id && !(await swalConfirm(`${client?.name} için Instagram hesabı henüz bağlı değil. Yine de planlansın mı? (Paylaşım saatine kadar "Instagram hesapları" sekmesinden bağlayın.)`))) return;
     if (h && h.kalan <= 0 && !(await swalConfirm(`${client?.name} müşterisinin ${AYLAR[tarih.getMonth()]} ayı ${turAdi(form.icerik_turu)} hakkı dolu (hak ${h.hak}, paylaşılan ${h.paylasilan}, planlanan ${h.planlanan}). Yine de planlansın mı?`))) return;
+
+    // Hikâye videosu 60 sn'yi ya da 100 MB'ı geçerse Instagram paylaşım saatinde reddediyor (24.12.2026, Ayaz'ın 3 hikâyesi)
+    if (form.icerik_turu === "story") {
+      const o = tumDosyalar[0]?.tur === "video" ? olcuOf(tumDosyalar[0]) : null;
+      const sorun = o && [o.sure > 60.5 && `${Math.round(o.sure)} saniye (sınır 60)`, o.boyut > 100 * 1048576 && `${mbYaz(o.boyut)} (sınır 100 MB)`].filter(Boolean).join(", ");
+      if (sorun && !(await swalConfirm(`Bu video ${sorun}. Instagram hikâyede büyük olasılıkla kabul etmeyecek ve paylaşım çıkmayacak.\n\nYine de planlansın mı?`))) return;
+    }
 
     // Instagram'ın olduğu gibi paylaşamayacağı görsel sessizce değiştirilmez: ya durdurulur ya sorulur
     if (form.icerik_turu === "post" || form.icerik_turu === "carousel") {
