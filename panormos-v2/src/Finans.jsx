@@ -49,7 +49,7 @@ export function useFinVeri() {
   const [kurulumYok, setKurulumYok] = useState(false);
   const yukle = async () => {
     const tablolar = {
-      hesaplar: ["bank_accounts"], hareketler: ["bank_transactions"], musteriler: ["clients", "id,name,phone,email,deleted_at,source,description,agreement_date,payment_due_date,work_type,contract_end"],
+      hesaplar: ["bank_accounts"], hareketler: ["bank_transactions"], musteriler: ["clients", "id,name,phone,email,deleted_at,source,description,ucretsiz,agreement_date,payment_due_date,work_type,contract_end"],
       ucretler: ["client_finance", "client_id,monthly_fee", "client_id"], faturalar: ["client_invoices"], odemeler: ["client_payments"],
       giderler: ["company_expenses"], gelirler: ["company_incomes"], kayitlar: ["accounting_entries"], parcaIsler: ["piece_jobs"],
       kalemler: ["fin_kalemler"], cariler: ["fin_cariler"], gFaturalar: ["fin_gider_faturalari"], plan: ["fin_odeme_plani"],
@@ -687,16 +687,24 @@ export function FinansDurum() {
 // bölümleriyle aynı sonucu verir. acik/setAcik üstten gelir ki ödeme eklenip ekran tazelenince müşteri açık kalsın.
 const YONTEM_ADLARI = { "havale": "EFT / Havale", "nakit": "Nakit", "kredi kartı": "Kredi Kartı", "çek": "Çek" };
 export function MusteriHesaplari({ acik, setAcik, odemeEkle, faturaYukle }) {
-  const { d, err, kurulumYok } = useFinVeri();
+  const { d, err, kurulumYok, yukle } = useFinVeri();
   const [q, setQ] = useState("");
   const [suz, setSuz] = useState("hepsi"); // hepsi | borclu | geciken | odeyen
-  const [eski, setEski] = useState(false);  // Müşterilerden çıkartılanlar ayrı listede: "Eski Müşteriler"
+  // Üç ayrı liste: ücretli müşteriler, ücretsiz çalışılanlar (clients.ucretsiz) ve müşterilerden çıkartılanlar
+  const [grup, setGrup] = useState("simdiki"); // simdiki | ucretsiz | eski
+  const eski = grup === "eski";
+  const ucretsizYap = async (c, deger) => {
+    const { error } = await supabase.from("clients").update({ ucretsiz: deger }).eq("id", c.id);
+    if (error) { swalAlert("Kaydedilemedi: " + error.message); return; }
+    setAcik(null); yukle();
+  };
   if (!d) return <Yukleniyor />;
   // Emlak Panelim'den gelenlerden yalnızca gerçek aboneler: durumu "Aktif" olan ya da bugüne kadar ödeme yapmış olan
   const gercekAbone = (s) => s.musteri.source !== "emlakpanelim" || /Durum: Aktif/.test(s.musteri.description || "") || s.pay.length > 0;
   const hepsi = musteriDurumlari(d).filter(gercekAbone);
-  const eskiSayi = hepsi.filter(s => s.musteri.deleted_at).length;
-  const tum = hepsi.filter(s => !!s.musteri.deleted_at === eski).sort((a, b) => (b.borc - a.borc) || String(a.musteri.name).localeCompare(String(b.musteri.name), "tr"));
+  const grupOf = (s) => s.musteri.deleted_at ? "eski" : s.musteri.ucretsiz ? "ucretsiz" : "simdiki";
+  const sayi = (g) => hepsi.filter(s => grupOf(s) === g).length;
+  const tum = hepsi.filter(s => grupOf(s) === grup).sort((a, b) => (b.borc - a.borc) || String(a.musteri.name).localeCompare(String(b.musteri.name), "tr"));
   const liste = tum
     .filter(s => !q || bankNorm(s.musteri.name).includes(bankNorm(q)))
     .filter(s => suz === "hepsi" || (suz === "borclu" ? s.borc > 0 : suz === "geciken" ? s.gecikmeTutari > 0 : s.borc <= 0));
@@ -719,17 +727,17 @@ export function MusteriHesaplari({ acik, setAcik, odemeEkle, faturaYukle }) {
         <StatCard label="Kalan Alacak" value={fmtMoney(sumAmount(tum, "borc"))} color={T.amberText} sub={`${tum.filter(s => s.borc > 0).length} müşteride`} />
         <StatCard label="Vadesi Geçen" value={fmtMoney(sumAmount(tum, "gecikmeTutari"))} color={T.redText} sub={`${tum.filter(s => s.gecikmeTutari > 0).length} müşteride`} />
       </div>
-      <Sekmeler liste={[["simdiki", `Müşteriler (${hepsi.length - eskiSayi})`], ["eski", `Eski Müşteriler (${eskiSayi})`]]} aktif={eski ? "eski" : "simdiki"} sec={id => { setEski(id === "eski"); setAcik(null); }} />
-      <Kart baslik={eski ? "Eski Müşteriler" : "Müşteriler"} sag={<>
+      <Sekmeler liste={[["simdiki", `Müşteriler (${sayi("simdiki")})`], ["ucretsiz", `Ücretsiz (${sayi("ucretsiz")})`], ["eski", `Eski Müşteriler (${sayi("eski")})`]]} aktif={grup} sec={id => { setGrup(id); setAcik(null); }} />
+      <Kart baslik={eski ? "Eski Müşteriler" : grup === "ucretsiz" ? "Ücretsiz Çalışılanlar" : "Müşteriler"} sag={<>
         <div style={{ width: 200 }}><Input placeholder="Müşteri ara" value={q} onChange={e => setQ(e.target.value)} /></div>
         <div style={{ width: 180 }}><Select value={suz} onChange={e => setSuz(e.target.value)}><option value="hepsi">Hepsi</option><option value="borclu">Borcu olanlar</option><option value="geciken">Vadesi geçenler</option><option value="odeyen">Borcu olmayanlar</option></Select></div>
         <Btn onClick={excel} style={{ background: T.greenDim, color: T.greenText }}>📊 Excel</Btn>
       </>}>
-        <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 8 }}>{eski ? "Müşterilerden çıkartılmış olup faturası ya da ödemesi bulunanlar. Üstteki toplamlar yalnızca bu listeye aittir." : "Müşterinin üstüne basınca ödemeleri ve ay ay borcu açılır."}</div>
+        <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 8 }}>{eski ? "Müşterilerden çıkartılmış olup faturası ya da ödemesi bulunanlar. Üstteki toplamlar yalnızca bu listeye aittir." : grup === "ucretsiz" ? "Ücret almadan çalıştığınız yerler. Müşteriler listesinde ve onun toplamlarında görünmezler." : "Müşterinin üstüne basınca ödemeleri ve ay ay borcu açılır."}</div>
         <Tablo>
           <thead><tr><th style={th}>Müşteri</th><th style={sagTh}>Aylık Ücret</th><th style={sagTh}>Toplam Borç</th><th style={sagTh}>Ödenen</th><th style={sagTh}>Kalan</th><th style={th}>Son Ödeme</th><th style={th}></th></tr></thead>
           <tbody>
-            {liste.length === 0 && <BosSatir n={7} metin={eski ? "Eski müşteri yok." : "Müşteri bulunamadı."} />}
+            {liste.length === 0 && <BosSatir n={7} metin={eski ? "Eski müşteri yok." : grup === "ucretsiz" ? "Ücretsiz çalışılan yer yok." : "Müşteri bulunamadı."} />}
             {liste.map(s => {
               const c = s.musteri, acikMi = acik === c.id, so = sonOdemeKaydi(s);
               const odemeler = [...s.pay].sort((a, b) => String(b.payment_date || "").localeCompare(String(a.payment_date || "")) || (b.id - a.id));
@@ -756,6 +764,7 @@ export function MusteriHesaplari({ acik, setAcik, odemeEkle, faturaYukle }) {
                     <Btn variant="primary" onClick={() => odemeEkle(c.id)}>+ Ödeme Ekle</Btn>
                     <Btn onClick={() => faturaYukle(c.id)}>🧾 Fatura Yükle</Btn>
                     <Btn title="Borç ve ödemelerin tarih sırasıyla dökümü (PDF)" onClick={() => printClientStatement(c, s.inv, s.pay)}>📑 Hesap Dökümü (PDF)</Btn>
+                    {!c.deleted_at && <Btn title={c.ucretsiz ? "Müşteriler listesine geri alır" : "Ücret alınmayan yer olarak ayırır; Müşteriler listesinden çıkar"} onClick={() => ucretsizYap(c, !c.ucretsiz)} style={{ marginLeft: "auto" }}>{c.ucretsiz ? "Ücretli müşteri yap" : "Ücretsiz olarak ayır"}</Btn>}
                   </div>
 
                   <div style={altBaslik}>Ödemeler ({odemeler.length})</div>

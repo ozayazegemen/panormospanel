@@ -11238,7 +11238,7 @@ async function syncEmlakClients() {
   const res = await panelFetch("/.netlify/functions/emlakpanelim-admin");
   const data = await res.json().catch(() => ({}));
   if (!res.ok) return { added: 0, error: data.error || ("HTTP " + res.status) };
-  const firmalar = (data.firmalar || []).filter(f => (f.ad || "").trim() && !/^demo$/i.test((f.ad || "").trim()));
+  const firmalar = (data.firmalar || []).filter(f => (f.ad || "").trim() && !/^demo(\s|$)/i.test((f.ad || "").trim()));
   const planOf = {}; (data.planlar || []).forEach(pl => { planOf[pl.id] = pl; });
   const { data: mevcut, error } = await supabase.from('clients').select('id,name,phone,email,address,tax_number,tax_office,description,emlak_firma_id,deleted_at').not('emlak_firma_id', 'is', null);
   if (error) return { added: 0, error: error.message };
