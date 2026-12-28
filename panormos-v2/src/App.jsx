@@ -9404,7 +9404,29 @@ async function printClientStatement(client, cInvoices, cPayments, hazirPencere =
     ${faturasizAy.length ? `<br><b>Not:</b> ${faturasizAy.map(m => `${donem(m.m)} (${fmtMoney(m.paid)})`).join(", ")} aylarına ödeme girilmiş ancak bu aylara ait fatura panelde yok. Bu yüzden ekstre bakiyesi ile ödenmemiş fatura borcu farklı görünür; o ayların faturaları yüklenince iki rakam eşitlenir.` : ""}</div>
     ${footerHTML("Panormos Medya", "Bu ekstre panel kayıtlarından otomatik oluşturulmuştur.")}
   </body></html>`;
-  downloadPdfFromHTML(html, `Cari-Ekstre-${String(client.name || "Musteri").replace(/[^\wğüşıöçĞÜŞİÖÇ -]/g, "").trim()}-${todayStr()}.pdf`, "landscape", pencere);
+  const dosya = `Cari-Ekstre-${String(client.name || "Musteri").replace(/[^\wğüşıöçĞÜŞİÖÇ -]/g, "").trim()}-${todayStr()}`;
+  // Döküm önce yeni sekmede sayfa olarak açılır; üstteki çubuktan yazdırılır ya da PDF / Excel olarak indirilir.
+  // Çubuk yazdırmada ve indirilen PDF'te görünmez.
+  if (!pencere || pencere.closed) { swalAlert("Hesap dökümü sekmesi açılamadı (pop-up engellenmiş olabilir). PDF olarak indiriliyor."); downloadPdfFromHTML(html, dosya + ".pdf", "landscape"); return; }
+  const cubuk = `<style>
+      #pm-cubuk { position:sticky; top:0; z-index:10; display:flex; gap:8px; align-items:center; margin:-26px -30px 18px; padding:10px 30px; background:#1A2B3F; font-family:'Inter',-apple-system,'Segoe UI',sans-serif; }
+      #pm-cubuk button { font:inherit; font-size:13px; font-weight:700; padding:8px 14px; border-radius:8px; border:1px solid rgba(255,255,255,.35); background:transparent; color:#fff; cursor:pointer; }
+      #pm-cubuk button.ana { background:#F25124; border-color:#F25124; }
+      #pm-cubuk button:disabled { opacity:.6; cursor:default; }
+      #pm-cubuk .ad { color:#fff; font-size:13px; font-weight:700; margin-right:auto; }
+      @media print { #pm-cubuk { display:none !important; } }
+    </style>
+    <div id="pm-cubuk"><span class="ad">Hesap Dökümü · ${esc(client.name)}</span><button class="ana" id="pm-yazdir">🖨 Yazdır</button><button id="pm-pdf">PDF indir</button><button id="pm-excel">Excel indir</button></div>`;
+  const d = pencere.document;
+  d.open(); d.write(html.replace("<body>", "<body>" + cubuk)); d.close();
+  try { d.title = `Hesap Dökümü · ${client.name}`; } catch (e) { /* başlık olmadan da açılır */ }
+  const dugme = (id, calis) => { const el = d.getElementById(id); if (!el) return; el.onclick = async () => { const yazi = el.textContent; el.disabled = true; el.textContent = "Hazırlanıyor…"; try { await calis(); } finally { el.disabled = false; el.textContent = yazi; } }; };
+  d.getElementById("pm-yazdir").onclick = () => { pencere.focus(); pencere.print(); };
+  dugme("pm-pdf", () => downloadPdfFromHTML(html, dosya + ".pdf", "landscape"));
+  dugme("pm-excel", () => exportPerfectExcel([{
+    name: "Hesap Dökümü", title: `HESAP DÖKÜMÜ · ${client.name} (${gun(todayStr())})`,
+    rows: yuruyen.map(r => ({ "Tarih": gun(r.tarih), "Saat": r.saat, "İşlem": r.islem, "Fatura No / Yöntem": r.belge, "Açıklama": r.aciklama || "", "Dönem": r.donem, "Kasa / Banka": r.kasa || "", "Borç (₺)": r.borc || "", "Tahsilat (₺)": r.alacak || "", "Bakiye (₺)": Math.round(r.bakiye * 100) / 100 })),
+  }], dosya + ".xlsx"));
 }
 
 // Müşterinin fatura ve ödemelerini çekip hesap raporunu açar (muhasebe verisi yalnızca yöneticiye döner)
