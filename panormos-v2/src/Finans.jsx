@@ -49,7 +49,7 @@ export function useFinVeri() {
   const [kurulumYok, setKurulumYok] = useState(false);
   const yukle = async () => {
     const tablolar = {
-      hesaplar: ["bank_accounts"], hareketler: ["bank_transactions"], musteriler: ["clients", "id,name,phone,email,deleted_at,source,agreement_date,payment_due_date,work_type,contract_end"],
+      hesaplar: ["bank_accounts"], hareketler: ["bank_transactions"], musteriler: ["clients", "id,name,phone,email,deleted_at,source,description,agreement_date,payment_due_date,work_type,contract_end"],
       ucretler: ["client_finance", "client_id,monthly_fee", "client_id"], faturalar: ["client_invoices"], odemeler: ["client_payments"],
       giderler: ["company_expenses"], gelirler: ["company_incomes"], kayitlar: ["accounting_entries"], parcaIsler: ["piece_jobs"],
       kalemler: ["fin_kalemler"], cariler: ["fin_cariler"], gFaturalar: ["fin_gider_faturalari"], plan: ["fin_odeme_plani"],
@@ -691,7 +691,9 @@ export function MusteriHesaplari({ acik, setAcik, odemeEkle, faturaYukle }) {
   const [q, setQ] = useState("");
   const [suz, setSuz] = useState("hepsi"); // hepsi | borclu | geciken | odeyen
   if (!d) return <Yukleniyor />;
-  const tum = musteriDurumlari(d).sort((a, b) => (b.borc - a.borc) || String(a.musteri.name).localeCompare(String(b.musteri.name), "tr"));
+  // Emlak Panelim'den gelenlerden yalnızca gerçek aboneler: durumu "Aktif" olan ya da bugüne kadar ödeme yapmış olan
+  const gercekAbone = (s) => s.musteri.source !== "emlakpanelim" || /Durum: Aktif/.test(s.musteri.description || "") || s.pay.length > 0;
+  const tum = musteriDurumlari(d).filter(gercekAbone).sort((a, b) => (b.borc - a.borc) || String(a.musteri.name).localeCompare(String(b.musteri.name), "tr"));
   const liste = tum
     .filter(s => !q || bankNorm(s.musteri.name).includes(bankNorm(q)))
     .filter(s => suz === "hepsi" || (suz === "borclu" ? s.borc > 0 : suz === "geciken" ? s.gecikmeTutari > 0 : s.borc <= 0));

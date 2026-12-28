@@ -9642,8 +9642,9 @@ function AccountingPage({ clients, staff, perms }) {
   // Tekrarlanan giderlerin bu aya kadar eksik faturaları açılır (yeni fatura oluştuysa ekran yenilenir)
   useEffect(() => {
     if (!perms.accounting) return;
-    Promise.all([tekrarlananlariOlustur().catch(() => 0), borclandirmalariOlustur().catch(() => 0), maaslariOlustur(staff).catch(() => 0)])
-      .then(([a, b, c]) => { if (a + b + c > 0) setYenile(k => k + 1); });
+    // Emlak Panelim abonelerinin durumu da (deneme / aktif) burada tazelenir; Müşteriler bölümü yalnızca aktif aboneleri gösterir
+    Promise.all([tekrarlananlariOlustur().catch(() => 0), borclandirmalariOlustur().catch(() => 0), maaslariOlustur(staff).catch(() => 0), syncEmlakClients().then(r => (r.added || 0) + (r.guncellenen || 0)).catch(() => 0)])
+      .then(([a, b, c, e]) => { if (a + b + c + e > 0) setYenile(k => k + 1); });
   }, []);
   // Güvenlik: muhasebe yetkisi yoksa erişimi engelle
   if (!perms.accounting) {
@@ -11242,7 +11243,7 @@ async function syncEmlakClients() {
   const { data: mevcut, error } = await supabase.from('clients').select('id,name,phone,email,address,tax_number,tax_office,description,emlak_firma_id,deleted_at').not('emlak_firma_id', 'is', null);
   if (error) return { added: 0, error: error.message };
   const byFirma = {}; (mevcut || []).forEach(c => { byFirma[c.emlak_firma_id] = c; });
-  let added = 0;
+  let added = 0, guncellenen = 0;
   for (const f of firmalar) {
     const alanlar = {
       name: f.ad.trim(), phone: f.telefon || "", email: f.eposta || "", address: f.fatura_adresi || f.adres || "",
@@ -11252,9 +11253,11 @@ async function syncEmlakClients() {
     const var_ = byFirma[f.id];
     if (var_) {
       // Müşteri cariden kaldırıldıysa geri getirilmez; duruyorsa bilgileri güncellenir
-      if (!var_.deleted_at && Object.keys(alanlar).some(k => (var_[k] || "") !== alanlar[k])) await supabase.from('clients').update(alanlar).eq('id', var_.id);
+      if (!var_.deleted_at && Object.keys(alanlar).some(k => (var_[k] || "") !== alanlar[k])) { await supabase.from('clients').update(alanlar).eq('id', var_.id); guncellenen++; }
       continue;
     }
+    // Yalnızca gerçekten abone olan (ödeme yapıp aktif olan) firma müşteri olarak eklenir; deneme süresindekiler eklenmez
+    if (f.durum !== "aktif") continue;
     const { data: yeni, error: e2 } = await supabase.from('clients').insert({
       ...alanlar, category: "Emlak Panelim", initials: alanlar.name.split(" ").map(w => w[0]).join("").slice(0, 2).toLocaleUpperCase("tr-TR"),
       accent_color: "#0EA5E9", city: "", district: "", social_media: "", platforms: [], publish_days: [], shoot_days: [], publish_times: [],
@@ -11265,7 +11268,7 @@ async function syncEmlakClients() {
     await saveClientPrivate(yeni.id, { monthlyFee: Number(planOf[f.plan_id]?.aylik || 0), yeni: true });
     added++;
   }
-  return { added, total: firmalar.length };
+  return { added, guncellenen, total: firmalar.length };
 }
 
 function AccountingCari({ clients, autoAdd = false, tekOdeme = null, onBitti = null }) {
