@@ -9593,7 +9593,7 @@ function AgreementDatesModal({ clients, onClose }) {
 const MUHASEBE_GRUPLARI = [
   { id: "ozet", lbl: "📊 Genel Durum" },
   { id: "gelir", lbl: "💰 Para Girişi", alt: [
-    ["cari", "Tahsilat ve Müşteri Hesapları", "Müşteriden para geldiğinde buraya yazılır. Her müşterinin faturaları, ödemeleri ve kalan borcu da burada; fatura yükleme ve WhatsApp hatırlatması da buradan."],
+    ["cari", "Tahsilat ve Müşteri Hesapları", "Müşteriden para geldiğinde buraya yazılır. Her müşterinin faturaları, ödemeleri ve kalan borcu da burada; WhatsApp hatırlatması da buradan. Fatura eklemek için müşterinin yanındaki “Fatura Yükle” düğmesine basın."],
     ["durum", "Kim Ne Kadar Borçlu", "Bütün müşterilerin borcu tek listede. Hesap dökümü, ihtar yazısı ve borçsuzluk belgesi buradan alınır."],
     ["borc", "Aylık Otomatik Borç", "Faturası henüz yüklenmemiş olsa bile, her ay müşterinin hesabına aylık ücretini kendiliğinden borç yazan kurallar."],
     ["gelirler", "Diğer Gelirler", "Müşteri ödemesi dışında kalan gelirler: tek seferlik iş, iade, faiz gibi."],
@@ -9624,6 +9624,7 @@ function AccountingPage({ clients, staff, perms }) {
   const [grup, setGrup] = useState("ozet");
   const [altlar, setAltlar] = useState({ gelir: "cari", gider: "gfatura", kasa: "hesaplar", personel: "izin", ayarlar: "tedarikci" });
   const [anlasmaAcik, setAnlasmaAcik] = useState(false);
+  const [faturaAcik, setFaturaAcik] = useState(false);
   const [yenile, setYenile] = useState(0);
   // "Para aldım" gibi düğmeler ilgili bölüme gidip ekleme penceresini doğrudan açar
   const [autoAdd, setAutoAdd] = useState(null);
@@ -9650,7 +9651,9 @@ function AccountingPage({ clients, staff, perms }) {
   const alt = altlar[grup];
   const aktifAlt = aktifGrup?.alt?.find(x => x[0] === alt);
   const ekle = (k) => autoAdd === k;
-  return (
+  return (<>
+    {/* Pencere yenilenen alanın dışında durur; ekran tazelenince yarım kalan yükleme kapanmaz */}
+    {faturaAcik && <MusteriFaturaYukle onClose={(degisti) => { setFaturaAcik(false); if (degisti) setYenile(k => k + 1); }} />}
     <div key={yenile}>
       <div style={{ display: "flex", gap: 4, marginBottom: aktifGrup?.alt ? 12 : 20, flexWrap: "wrap", borderBottom: `1px solid ${T.border}`, paddingBottom: 2 }}>
         {MUHASEBE_GRUPLARI.map(g => {
@@ -9661,14 +9664,14 @@ function AccountingPage({ clients, staff, perms }) {
             border: "none", borderBottom: `2px solid ${active ? T.amber : "transparent"}`, cursor: "pointer", whiteSpace: "nowrap",
           }}>{g.lbl}</button>;
         })}
-        <div style={{ marginLeft: "auto", paddingBottom: 6 }}><Btn onClick={() => setAnlasmaAcik(true)}>🤝 Anlaşma Tarihleri</Btn></div>
+        <div style={{ marginLeft: "auto", paddingBottom: 6, display: "flex", gap: 8, flexWrap: "wrap" }}><Btn variant="primary" onClick={() => setFaturaAcik(true)}>🧾 Müşteri Faturası Yükle</Btn><Btn onClick={() => setAnlasmaAcik(true)}>🤝 Anlaşma Tarihleri</Btn></div>
       </div>
       {aktifGrup?.alt && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
         {aktifGrup.alt.map(([id, ad]) => <button key={id} onClick={() => goTab(grup, id)} style={{ fontSize: 12.5, padding: "7px 13px", borderRadius: 9, cursor: "pointer", fontWeight: alt === id ? 700 : 500, background: alt === id ? T.amber : T.bgInput, color: alt === id ? T.white : T.textSecondary, border: `1px solid ${alt === id ? T.amber : T.border}` }}>{ad}</button>)}
       </div>}
       {aktifAlt?.[2] && <div style={{ fontSize: 12.5, color: T.textSecondary, background: T.bgSurface, borderRadius: 10, padding: "9px 14px", marginBottom: 18, lineHeight: 1.55 }}><b style={{ color: T.textPrimary }}>{aktifAlt[1]}:</b> {aktifAlt[2]}</div>}
       {anlasmaAcik && <AgreementDatesModal clients={clients} onClose={() => setAnlasmaAcik(false)} />}
-      {grup === "ozet" && <FinansOzet goTab={goTab} />}
+      {grup === "ozet" && <FinansOzet goTab={goTab} faturaYukle={() => setFaturaAcik(true)} />}
       {grup === "gelir" && <>
         {alt === "cari" && <AccountingCari clients={clients} autoAdd={ekle("cari")} />}
         {alt === "durum" && <FinansDurum />}
@@ -9694,7 +9697,7 @@ function AccountingPage({ clients, staff, perms }) {
       {grup === "belgeler" && <AccountingDocuments />}
       {grup === "ayarlar" && <FinansTanimlar alt={alt === "tedarikci" ? "cari" : "kalem"} />}
     </div>
-  );
+  </>);
 }
 
 // ═══════════════ BANKA VE EKSTRE (şirket / şahsi ayrı gelir-gider) ═══════════════
@@ -10598,57 +10601,125 @@ async function uploadAccountingDoc(file, prefix) {
   return { url, name: file.name };
 }
 
-// Müşteri carisine fatura yükleme + AI okuma + ödendi işaretleme
-function ClientInvoiceUpload({ clientId, clientName, onPaid, monthInfo = {} }) {
-  const [invoices, setInvoices] = useState([]);
-  const [uploading, setUploading] = useState(false);
-  const [stage, setStage] = useState("");
-  const [draft, setDraft] = useState(null); // {file, url, name, fields}
+// Müşteriye kesilen faturayı yükleme penceresi: müşteri seç, dosyayı bırak, okunan bilgiyi kontrol et, kaydet.
+// Muhasebe'nin üstündeki düğme, müşteri satırı ve müşteri ayrıntısı hep bu pencereyi açar.
+function MusteriFaturaYukle({ musteri = "", onClose }) {
+  const [liste, setListe] = useState(null);
+  const [clientId, setClientId] = useState(musteri ? String(musteri) : "");
+  const [asama, setAsama] = useState("");        // yükleniyor / okunuyor yazısı
+  const [draft, setDraft] = useState(null);      // { url, name, fields }
+  const [kaydediliyor, setKaydediliyor] = useState(false);
+  const [sonuc, setSonuc] = useState("");
+  const [uzerinde, setUzerinde] = useState(false);
   const fileRef = useRef(null);
+  const degisti = useRef(false);                 // kayıt yapıldıysa kapanınca ekran yenilenir
+  useEffect(() => { (async () => {
+    const { data, error } = await supabase.from('clients').select('id,name,source,deleted_at').is('deleted_at', null).order('name');
+    if (error) swalAlert("Müşteri listesi alınamadı: " + error.message);
+    setListe(data || []);
+  })(); }, []);
+  const ad = (liste || []).find(c => String(c.id) === clientId)?.name || "";
+  const kapat = () => { if (!asama && !kaydediliyor) onClose(degisti.current); };
+
+  const dosyaAl = async (file) => {
+    if (fileRef.current) fileRef.current.value = "";
+    if (!file || asama) return;
+    if (!clientId) { swalAlert("Önce müşteriyi seçin."); return; }
+    if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name) && !file.type.startsWith("image/")) { swalAlert("Yalnızca PDF ya da resim (JPG, PNG) yükleyebilirsiniz."); return; }
+    setSonuc("");
+    try {
+      setAsama("Dosya yükleniyor…");
+      const r = await uploadAccountingDoc(file, "faturalar");
+      setAsama("Fatura okunuyor, birkaç saniye sürebilir…");
+      let f = {};
+      try { f = await extractInvoiceWithAI(file, "sale", ad); } catch (ex) { swalAlert("Fatura otomatik okunamadı, bilgileri elle girin.\n" + ex.message); }
+      setDraft({ url: r.url, name: r.name, fields: {
+        invoice_no: f.invoice_no || "", invoice_date: f.date || todayStr(),
+        amount: f.amount || "", vat: f.vat || "", total: f.total || "",
+        month_ref: f.month_ref || todayStr().slice(0, 7), description: f.description || "",
+      }});
+    } catch (err) { swalAlert("Dosya yüklenemedi: " + err.message); }
+    setAsama("");
+  };
+
+  const kaydet = async () => {
+    if (kaydediliyor) return;
+    const f = draft.fields;
+    const total = parseFloat(f.total) || 0;
+    if (!clientId) { swalAlert("Müşteriyi seçin."); return; }
+    if (!total) { swalAlert("Toplam tutarı yazın."); return; }
+    setKaydediliyor(true);
+    try {
+      if (f.invoice_no) {
+        const { data: ayni } = await supabase.from('client_invoices').select('id').eq('client_id', clientId).eq('invoice_no', f.invoice_no).limit(1);
+        if (ayni?.length && !await swalConfirm(`${f.invoice_no} numaralı fatura bu müşteride zaten var. Yine de eklensin mi?`)) return;
+      }
+      const { error } = await supabase.from('client_invoices').insert({
+        client_id: clientId, file_url: draft.url, file_name: draft.name,
+        invoice_no: f.invoice_no || "", invoice_date: f.invoice_date || null,
+        amount: parseFloat(f.amount) || 0, vat: parseFloat(f.vat) || 0, total,
+        month_ref: f.month_ref || null, description: f.description || "", status: "pending",
+      });
+      if (error) { swalAlert("Fatura kaydedilemedi: " + error.message); return; }
+      // O ayın otomatik borcu varsa gerçek fatura yerini alır; aynı ay iki kez borçlanmaz
+      if (f.month_ref) await supabase.from('client_invoices').delete().eq('client_id', clientId).eq('month_ref', f.month_ref).eq('otomatik', true);
+      degisti.current = true;
+      setSonuc(`✓ ${ad} · ${fmtMoney(total)} faturası kaydedildi. Sıradakini yükleyebilirsiniz.`);
+      setDraft(null);
+      if (!musteri) setClientId("");
+    } finally { setKaydediliyor(false); }
+  };
+
+  const F = draft?.fields;
+  const setF = (k, v) => setDraft(d => ({ ...d, fields: { ...d.fields, [k]: v } }));
+  const normal = (liste || []).filter(c => c.source !== "emlakpanelim"), emlak = (liste || []).filter(c => c.source === "emlakpanelim");
+  const sec = (c) => <option key={c.id} value={c.id}>{c.name}</option>;
+  return (
+    <Modal title="🧾 Müşteri Faturası Yükle" onClose={kapat} width={560}>
+      {sonuc && <div style={{ background: T.greenDim, color: T.greenText, padding: "11px 14px", borderRadius: 10, fontSize: 13, fontWeight: 600, marginBottom: 14 }}>{sonuc}</div>}
+      <FormField label="1. Hangi müşteri?">
+        <Select value={clientId} onChange={e => setClientId(e.target.value)}>
+          <option value="">{liste ? "Müşteri seçin" : "Yükleniyor…"}</option>
+          {normal.map(sec)}
+          {emlak.length > 0 && <optgroup label="Emlak Panelim aboneleri">{emlak.map(sec)}</optgroup>}
+        </Select>
+      </FormField>
+      {!draft && <FormField label="2. Fatura dosyası">
+        <input ref={fileRef} type="file" accept=".pdf,image/*" onChange={e => dosyaAl(e.target.files[0])} style={{ display: "none" }} />
+        <button type="button" disabled={!clientId || !!asama} onClick={() => fileRef.current?.click()}
+          onDragOver={e => { e.preventDefault(); setUzerinde(true); }} onDragLeave={() => setUzerinde(false)}
+          onDrop={e => { e.preventDefault(); setUzerinde(false); dosyaAl(e.dataTransfer.files[0]); }}
+          style={{ width: "100%", padding: "30px 16px", borderRadius: 14, border: `2px dashed ${uzerinde ? T.amber : T.borderLight}`, background: T.bgInput, color: T.textPrimary, cursor: clientId && !asama ? "pointer" : "default", opacity: clientId ? 1 : 0.55, textAlign: "center", fontFamily: "inherit" }}>
+          <div style={{ fontSize: 15, fontWeight: 700 }}>{asama || (clientId ? "Dosya seç ya da buraya sürükle" : "Önce müşteriyi seçin")}</div>
+          {!asama && <div style={{ fontSize: 12, color: T.textMuted, marginTop: 5 }}>PDF, JPG ya da PNG. Tutar ve tarih kendiliğinden okunur.</div>}
+        </button>
+      </FormField>}
+      {draft && <>
+        <div style={{ fontSize: 12.5, color: T.textSecondary, marginBottom: 12 }}>Okunan bilgileri kontrol edip kaydedin. <a {...storedFileLink(draft.url)} target="_blank" rel="noopener" style={{ color: T.indigoText }}>📄 Faturayı aç</a></div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 12px" }}>
+          <FormField label="Toplam (₺)"><Input type="number" value={F.total} onChange={e => setF("total", e.target.value)} /></FormField>
+          <FormField label="Hangi ayın?"><Select value={F.month_ref} onChange={e => setF("month_ref", e.target.value)}>{[...new Set([F.month_ref, ...monthRefOptions()])].filter(Boolean).map(m => <option key={m} value={m}>{monthRefLabel(m)}</option>)}</Select></FormField>
+          <FormField label="Fatura Tarihi"><Input type="date" value={F.invoice_date} onChange={e => setF("invoice_date", e.target.value)} /></FormField>
+          <FormField label="Fatura No"><Input value={F.invoice_no} onChange={e => setF("invoice_no", e.target.value)} /></FormField>
+          <FormField label="KDV Hariç (₺)"><Input type="number" value={F.amount} onChange={e => setF("amount", e.target.value)} /></FormField>
+          <FormField label="KDV (₺)"><Input type="number" value={F.vat} onChange={e => setF("vat", e.target.value)} /></FormField>
+        </div>
+        <FormField label="Açıklama"><Input value={F.description} onChange={e => setF("description", e.target.value)} /></FormField>
+        <ModalActions onClose={() => setDraft(null)} onSave={kaydet} saveLabel={kaydediliyor ? "Kaydediliyor…" : "Faturayı Kaydet"} />
+      </>}
+    </Modal>
+  );
+}
+
+// Müşterinin faturaları: liste, ödendi işaretleme, silme
+function ClientInvoiceUpload({ clientId, clientName, onPaid, monthInfo = {}, tazele = "", onYukle }) {
+  const [invoices, setInvoices] = useState([]);
 
   const load = async () => {
     const { data } = await supabase.from('client_invoices').select('*').eq('client_id', clientId).order('uploaded_at', { ascending: false });
     setInvoices(data || []);
   };
-  useEffect(() => { load(); }, [clientId]);
-
-  const onFile = async (e) => {
-    const file = e.target.files[0];
-    if (fileRef.current) fileRef.current.value = "";
-    if (!file) return;
-    setUploading(true);
-    try {
-      setStage("Yükleniyor…");
-      const r = await uploadAccountingDoc(file, "faturalar");
-      setStage("Fatura okunuyor…");
-      let fields = {};
-      try { fields = await extractInvoiceWithAI(file, "sale", clientName); } catch (ex) { swalAlert("Fatura otomatik okunamadı, bilgileri elle girin.\n" + ex.message); }
-      const d = new Date();
-      setDraft({ url: r.url, name: r.name, fields: {
-        invoice_no: fields.invoice_no || "", invoice_date: fields.date || todayStr(),
-        amount: fields.amount || "", vat: fields.vat || "", total: fields.total || "",
-        month_ref: fields.month_ref || `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`,
-        description: fields.description || "",
-      }});
-    } catch (err) { swalAlert("Yükleme hatası: " + err.message + "\n\nSTORAGE-POLITIKA-SQL kodunu çalıştırın."); }
-    setUploading(false); setStage("");
-  };
-
-  const saveDraft = async () => {
-    const f = draft.fields;
-    const total = parseFloat(f.total) || 0;
-    if (!total) { swalAlert("Toplam tutar zorunlu"); return; }
-    const { error } = await supabase.from('client_invoices').insert({
-      client_id: clientId, file_url: draft.url, file_name: draft.name,
-      invoice_no: f.invoice_no || "", invoice_date: f.invoice_date || null,
-      amount: parseFloat(f.amount) || 0, vat: parseFloat(f.vat) || 0, total,
-      month_ref: f.month_ref || null, description: f.description || "", status: "pending",
-    });
-    if (error) { swalAlert("Fatura kaydedilemedi: " + error.message + "\n\nFATURA-SQL (client_invoices sütunları) kodunu çalıştırdığınızdan emin olun."); return; }
-    // O ayın otomatik borcu (Muhasebe > Otomatik Borçlandırma) varsa gerçek fatura yerini alır; aynı ay iki kez borçlanmaz
-    if (f.month_ref) await supabase.from('client_invoices').delete().eq('client_id', clientId).eq('month_ref', f.month_ref).eq('otomatik', true);
-    setDraft(null); load();
-  };
+  useEffect(() => { load(); }, [clientId, tazele]);
 
   // Fatura, kendi "ödendi" işaretiyle ya da o aya girilmiş ödemeler tutarını karşılıyorsa ödenmiş sayılır
   const ayBilgisi = (inv) => monthInfo[inv.month_ref || ""];
@@ -10703,9 +10774,6 @@ function ClientInvoiceUpload({ clientId, clientName, onPaid, monthInfo = {} }) {
   };
 
   const pending = invoices.filter(i => !odendi(i)).reduce((s, i) => s + Number(i.total || 0), 0);
-  const F = draft?.fields;
-  const setF = (k, v) => setDraft(d => ({ ...d, fields: { ...d.fields, [k]: v } }));
-
   const odemeModalJsx = odemeModal && <Modal title="Ödendi İşaretle" onClose={() => setOdemeModal(null)}>
     <div style={{ fontSize: 13, color: T.textSecondary, marginBottom: 12 }}>{faturaEtiketi(odemeModal.inv)} · <b style={{ color: T.textPrimary }}>{fmtMoney(odemeModal.tutar)}</b> tahsilat kaydı açılır ve fatura kapanır.</div>
     <FormField label="Ödeme Tarihi"><Input type="date" value={odemeModal.payment_date} onChange={e => setOdemeModal(m => ({ ...m, payment_date: e.target.value }))} /></FormField>
@@ -10732,10 +10800,7 @@ function ClientInvoiceUpload({ clientId, clientName, onPaid, monthInfo = {} }) {
       {odemeModalJsx}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: invoices.length ? 10 : 0, flexWrap: "wrap", gap: 8 }}>
         <div style={{ fontSize: 11, color: T.textMuted, fontWeight: 600, textTransform: "uppercase" }}>🧾 Faturalar ({invoices.length}){pending > 0 && <span style={{ color: T.amberText, marginLeft: 8 }}>· Bekleyen {fmtMoney(pending)}</span>}</div>
-        <div>
-          <input ref={fileRef} type="file" accept=".pdf,image/*" onChange={onFile} style={{ display: "none" }} />
-          <Btn variant="primary" onClick={() => !uploading && fileRef.current && fileRef.current.click()} style={{ fontSize: 11, padding: "6px 12px", opacity: uploading ? 0.7 : 1 }}>{uploading ? `⏳ ${stage}` : "📎 Fatura Yükle (PDF / JPG / PNG) → otomatik oku"}</Btn>
-        </div>
+        <Btn variant="primary" onClick={onYukle} style={{ fontSize: 12, padding: "7px 14px" }}>🧾 Fatura Yükle</Btn>
       </div>
       {invoices.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -10756,21 +10821,6 @@ function ClientInvoiceUpload({ clientId, clientName, onPaid, monthInfo = {} }) {
             </div>);
           })}
         </div>
-      )}
-      {draft && (
-        <Modal title={`Fatura Kontrol — ${clientName}`} onClose={() => setDraft(null)} width={560}>
-          <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 12 }}>Faturadan okunan bilgiler aşağıda. Kontrol edip Kaydet'e basın. <a {...storedFileLink(draft.url)} target="_blank" rel="noopener" style={{ color: T.indigoText }}>📄 Faturayı aç</a></div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 12px" }}>
-            <FormField label="Fatura No"><Input value={F.invoice_no} onChange={e => setF("invoice_no", e.target.value)} /></FormField>
-            <FormField label="Fatura Tarihi"><Input type="date" value={F.invoice_date} onChange={e => setF("invoice_date", e.target.value)} /></FormField>
-            <FormField label="KDV Hariç (₺)"><Input type="number" value={F.amount} onChange={e => setF("amount", e.target.value)} /></FormField>
-            <FormField label="KDV (₺)"><Input type="number" value={F.vat} onChange={e => setF("vat", e.target.value)} /></FormField>
-            <FormField label="Genel Toplam (₺)"><Input type="number" value={F.total} onChange={e => setF("total", e.target.value)} /></FormField>
-            <FormField label="Ait Olduğu Ay"><Select value={F.month_ref} onChange={e => setF("month_ref", e.target.value)}>{[...new Set([F.month_ref, ...monthRefOptions()])].filter(Boolean).map(m => <option key={m} value={m}>{monthRefLabel(m)}</option>)}</Select></FormField>
-          </div>
-          <FormField label="Açıklama"><Input value={F.description} onChange={e => setF("description", e.target.value)} /></FormField>
-          <ModalActions onClose={() => setDraft(null)} onSave={saveDraft} saveLabel="Kaydet (Bekliyor)" />
-        </Modal>
       )}
     </div>
   );
@@ -11220,6 +11270,7 @@ function AccountingCari({ clients, autoAdd = false }) {
   const [expanded, setExpanded] = useState(null);
   const [showAll, setShowAll] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [faturaIcin, setFaturaIcin] = useState(null); // fatura yükleme penceresi: müşteri id'si, "" = seçilecek
   const [err, setErr] = useState("");
 
   const [kind, setKind] = useState("all");            // all | sosyal | emlak
@@ -11476,9 +11527,9 @@ function AccountingCari({ clients, autoAdd = false }) {
             const isOpen = expanded === cs.client.id;
             return (
               <div key={cs.client.id} style={{ background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: 12, overflow: "hidden" }}>
-                <div onClick={() => setExpanded(isOpen ? null : cs.client.id)} style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 18px", cursor: "pointer", borderLeft: `3px solid ${cs.client.accentColor}` }}>
+                <div onClick={() => setExpanded(isOpen ? null : cs.client.id)} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "10px 14px", padding: "14px 18px", cursor: "pointer", borderLeft: `3px solid ${cs.client.accentColor}` }}>
                   <MusteriSimge client={cs.client} dolu />
-                  <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ flex: 1, minWidth: 150 }}>
                     <div style={{ fontSize: 14, fontWeight: 600, color: T.textPrimary }}>{cs.client.name}{cs.client._emlak && <span style={{ marginLeft: 6, fontSize: 10, background: "rgba(14,165,233,0.15)", color: T.indigoText, borderRadius: 4, padding: "1px 6px", fontWeight: 600 }}>Emlak Panelim</span>}{cs.client._departed && <span style={{ marginLeft: 6, fontSize: 10, background: T.bgInput, color: T.textMuted, borderRadius: 4, padding: "1px 5px", fontWeight: 500 }}>Ayrıldı</span>}</div>
                     <div style={{ fontSize: 11, color: T.textMuted }}>Aylık {fmtMoney(cs.client.monthlyFee)} · Tahsil edilen {fmtMoney(cs.totalPaid)}{cs.unpaidMonths.length > 0 ? ` · ${cs.unpaidMonths.length} ay ödenmemiş` : ""}</div>
                   </div>
@@ -11486,6 +11537,7 @@ function AccountingCari({ clients, autoAdd = false }) {
                     <div style={{ fontSize: 15, fontWeight: 700, color: cs.balance > 0 ? T.amberText : T.greenText }}>{fmtMoney(cs.balance)}</div>
                     <div style={{ fontSize: 10, color: T.textMuted }}>{cs.balance > 0 ? "kalan borç" : "güncel"}</div>
                   </div>
+                  <Btn onClick={e => { e.stopPropagation(); setFaturaIcin(cs.client.id); }} style={{ fontSize: 12, padding: "7px 12px", whiteSpace: "nowrap" }}>🧾 Fatura Yükle</Btn>
                   <span style={{ fontSize: 13, color: T.textMuted, transform: isOpen ? "rotate(90deg)" : "none", transition: "0.2s" }}>›</span>
                 </div>
                 {isOpen && (
@@ -11531,7 +11583,7 @@ function AccountingCari({ clients, autoAdd = false }) {
                       </div>
                     )}
                     {/* Fatura yükleme */}
-                    <ClientInvoiceUpload clientId={cs.client.id} clientName={cs.client.name} onPaid={load} monthInfo={cs.monthInfo} />
+                    <ClientInvoiceUpload clientId={cs.client.id} clientName={cs.client.name} onPaid={load} monthInfo={cs.monthInfo} tazele={cs.cInvoices.map(i => i.id).join(",")} onYukle={() => setFaturaIcin(cs.client.id)} />
                     <div style={{ fontSize: 11, color: T.textMuted, margin: "12px 0 8px", fontWeight: 600, textTransform: "uppercase" }}>Aylara Göre Durum</div>
                     {cs.months.length === 0 ? (
                       <div style={{ fontSize: 12, color: T.textMuted, padding: "10px 0 8px" }}>Henüz fatura ya da ödeme yok. Fatura yüklediğinizde veya ödeme kaydettiğinizde burada görünür.</div>
@@ -11597,6 +11649,7 @@ function AccountingCari({ clients, autoAdd = false }) {
         </div>
       )}
 
+      {faturaIcin !== null && <MusteriFaturaYukle musteri={faturaIcin} onClose={(degisti) => { setFaturaIcin(null); if (degisti) load(); }} />}
       {modal && (
         <Modal title="Müşteri Ödemesi Kaydet" onClose={() => setModal(false)}>
           <FormField label="Müşteri">

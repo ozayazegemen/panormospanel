@@ -320,7 +320,7 @@ const DikkatSatiri = ({ renk, zemin, baslik, alt, dugme, onClick }) => (
   </div>
 );
 
-export function FinansOzet({ goTab }) {
+export function FinansOzet({ goTab, faturaYukle }) {
   const { d, err, kurulumYok, yukle } = useFinVeri();
   const [donem, setDonem] = useState(currentMonthRef());
   const [sahip, setSahip] = useState("sirket");
@@ -414,7 +414,7 @@ export function FinansOzet({ goTab }) {
           {gecikenler.length > 0 && <DikkatSatiri renk={T.red} zemin={T.redDim} baslik={`${gecikenler.length} müşterinin ödemesi gecikti · ${fmtMoney(geciken)}`} alt={gecikenler.slice(0, 5).map(s => `${s.musteri.name} (${s.gecikmeGun} gün)`).join(", ") + (gecikenler.length > 5 ? ` ve ${gecikenler.length - 5} müşteri daha` : "")} dugme="Kimler?" onClick={() => goTab("gelir", "durum")} />}
           {gecmisOdeme.length > 0 && <DikkatSatiri renk={T.red} zemin={T.redDim} baslik={`Vadesi geçmiş ${gecmisOdeme.length} ödemeniz var · ${fmtMoney(sumAmount(gecmisOdeme, "tutar"))}`} alt={gecmisOdeme.slice(0, 4).map(o => `${o.ad} (${gunTR(o.vade)})`).join(", ") + (gecmisOdeme.length > 4 ? "…" : "")} />}
           {yakinOdeme.length > 0 && <DikkatSatiri renk={T.amber} zemin={T.amberDim} baslik={`Önümüzdeki 7 günde ${yakinOdeme.length} ödeme var · ${fmtMoney(sumAmount(yakinOdeme, "tutar"))}`} alt={yakinOdeme.slice(0, 4).map(o => `${o.ad} (${gunTR(o.vade)})`).join(", ") + (yakinOdeme.length > 4 ? "…" : "")} />}
-          {kesilecek.length > 0 && <DikkatSatiri renk={T.amber} zemin={T.amberDim} baslik={`${kesilecek.length} müşteriye fatura kesme zamanı`} alt={kesilecek.slice(0, 6).map(x => `${x.client.name} (${invoiceDueLabel(x.kalan)})`).join(", ") + (kesilecek.length > 6 ? "…" : "")} dugme="Faturayı yükle" onClick={() => goTab("gelir", "cari")} />}
+          {kesilecek.length > 0 && <DikkatSatiri renk={T.amber} zemin={T.amberDim} baslik={`${kesilecek.length} müşteriye fatura kesme zamanı`} alt={kesilecek.slice(0, 6).map(x => `${x.client.name} (${invoiceDueLabel(x.kalan)})`).join(", ") + (kesilecek.length > 6 ? "…" : "")} dugme="Faturayı yükle" onClick={faturaYukle} />}
         </div>
         {bagsiz.length > 0 && <div style={{ background: T.amberDim, color: T.amberText, padding: "12px 14px", borderRadius: 12, fontSize: 13, marginTop: 8, lineHeight: 1.6 }}>
           <b>{bagsiz.length} tahsilatın ({fmtMoney(sumAmount(bagsiz))}) hangi hesaba geldiği yazılmamış</b>, bu yüzden bakiyelerde görünmüyor. Her satırda hesabı seçin, anında işlenir.
