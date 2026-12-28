@@ -12,7 +12,7 @@ import OnayPage, { useOnay } from "./Onay.jsx";
 import NotlarPage, { useNotlar, BanaNotlar, zamanYaz } from "./Notlar.jsx";
 import { QrMusteriGiris, QrMusteriPanelSayfa, QrMusteriKayit } from "./QrMusteri.jsx";
 import EmlakSms from "./EmlakSms.jsx";
-import { FinansOzet, FinansDurum, GiderFaturalari, Tekrarlananlar, KasaTransfer, kasaDefteriYaz, FinansRaporlar, FinansTanimlar, KasaHareketListesi, tekrarlananlariOlustur, OtomatikBorclandirma, borclandirmalariOlustur } from "./Finans.jsx";
+import { FinansOzet, FinansDurum, MusteriHesaplari, GiderFaturalari, Tekrarlananlar, KasaTransfer, kasaDefteriYaz, FinansRaporlar, FinansTanimlar, KasaHareketListesi, tekrarlananlariOlustur, OtomatikBorclandirma, borclandirmalariOlustur } from "./Finans.jsx";
 import { useState, useRef, useEffect, useMemo, Fragment } from "react";
 import { supabase, LOGIN_DAY_STORE, loginDayKey } from "./supabaseClient";
 import Login from "./Login";
@@ -9595,6 +9595,7 @@ function AgreementDatesModal({ clients, onClose }) {
 // Bölümlerin kendisi aynı; yalnızca adlar ve yerleşim değişti. Yeni bölümler Finans.jsx'te.
 const MUHASEBE_GRUPLARI = [
   { id: "ozet", lbl: "📊 Genel Durum" },
+  { id: "musteri", lbl: "🧑‍💼 Müşteriler" },
   { id: "gelir", lbl: "💰 Para Girişi", alt: [
     ["cari", "Tahsilat ve Müşteri Hesapları", "Müşteriden para geldiğinde buraya yazılır. Her müşterinin faturaları, ödemeleri ve kalan borcu da burada; WhatsApp hatırlatması da buradan. Fatura eklemek için müşterinin yanındaki “Fatura Yükle” düğmesine basın."],
     ["durum", "Kim Ne Kadar Borçlu", "Bütün müşterilerin borcu tek listede. Hesap dökümü, ihtar yazısı ve borçsuzluk belgesi buradan alınır."],
@@ -9627,7 +9628,9 @@ function AccountingPage({ clients, staff, perms }) {
   const [grup, setGrup] = useState("ozet");
   const [altlar, setAltlar] = useState({ gelir: "cari", gider: "gfatura", kasa: "hesaplar", personel: "izin", ayarlar: "tedarikci" });
   const [anlasmaAcik, setAnlasmaAcik] = useState(false);
-  const [faturaAcik, setFaturaAcik] = useState(false);
+  const [faturaAcik, setFaturaAcik] = useState(false); // false | true (müşteri seçilecek) | müşteri id'si
+  const [odemeIcin, setOdemeIcin] = useState(null);    // Müşteriler bölümünden ödeme eklenen müşteri
+  const [musteriAcik, setMusteriAcik] = useState(null); // Müşteriler bölümünde açık olan müşteri (ekran tazelenince kapanmasın)
   const [yenile, setYenile] = useState(0);
   // "Para aldım" gibi düğmeler ilgili bölüme gidip ekleme penceresini doğrudan açar
   const [autoAdd, setAutoAdd] = useState(null);
@@ -9656,7 +9659,8 @@ function AccountingPage({ clients, staff, perms }) {
   const ekle = (k) => autoAdd === k;
   return (<>
     {/* Pencere yenilenen alanın dışında durur; ekran tazelenince yarım kalan yükleme kapanmaz */}
-    {faturaAcik && <MusteriFaturaYukle onClose={(degisti) => { setFaturaAcik(false); if (degisti) setYenile(k => k + 1); }} />}
+    {faturaAcik && <MusteriFaturaYukle musteri={faturaAcik === true ? "" : faturaAcik} onClose={(degisti) => { setFaturaAcik(false); if (degisti) setYenile(k => k + 1); }} />}
+    {odemeIcin && <AccountingCari clients={clients} tekOdeme={odemeIcin} onBitti={(degisti) => { setOdemeIcin(null); if (degisti) setYenile(k => k + 1); }} />}
     <div key={yenile}>
       <div style={{ display: "flex", gap: 4, marginBottom: aktifGrup?.alt ? 12 : 20, flexWrap: "wrap", borderBottom: `1px solid ${T.border}`, paddingBottom: 2 }}>
         {MUHASEBE_GRUPLARI.map(g => {
@@ -9675,6 +9679,7 @@ function AccountingPage({ clients, staff, perms }) {
       {aktifAlt?.[2] && <div style={{ fontSize: 12.5, color: T.textSecondary, background: T.bgSurface, borderRadius: 10, padding: "9px 14px", marginBottom: 18, lineHeight: 1.55 }}><b style={{ color: T.textPrimary }}>{aktifAlt[1]}:</b> {aktifAlt[2]}</div>}
       {anlasmaAcik && <AgreementDatesModal clients={clients} onClose={() => setAnlasmaAcik(false)} />}
       {grup === "ozet" && <FinansOzet goTab={goTab} faturaYukle={() => setFaturaAcik(true)} />}
+      {grup === "musteri" && <MusteriHesaplari acik={musteriAcik} setAcik={setMusteriAcik} odemeEkle={setOdemeIcin} faturaYukle={setFaturaAcik} />}
       {grup === "gelir" && <>
         {alt === "cari" && <AccountingCari clients={clients} autoAdd={ekle("cari")} />}
         {alt === "durum" && <FinansDurum />}
@@ -11263,7 +11268,7 @@ async function syncEmlakClients() {
   return { added, total: firmalar.length };
 }
 
-function AccountingCari({ clients, autoAdd = false }) {
+function AccountingCari({ clients, autoAdd = false, tekOdeme = null, onBitti = null }) {
   const [payments, setPayments] = useState([]);
   const [clientInvoices, setClientInvoices] = useState([]);
   const [allClientsRaw, setAllClientsRaw] = useState([]);
@@ -11381,6 +11386,9 @@ function AccountingCari({ clients, autoAdd = false }) {
     setForm(f => ({ ...f, invoice_id: id, ...(inv ? { amount: inv.kalan, month_ref: inv.month_ref || f.month_ref } : {}) }));
   };
   const openPay = (clientId) => { setForm({ ...payDefaults(clientId), payment_date: todayStr(), method: "havale", bank_account_id: varsayilanBanka() }); setModal(true); };
+  // Müşteriler bölümünden çağrıldığında (tekOdeme) yalnızca ödeme penceresi açılır; kayıtlar yüklenince o müşterinin borcu hazır gelir
+  useEffect(() => { if (tekOdeme && !loading) openPay(tekOdeme); }, [loading]);
+  const odemeKapat = () => { setModal(false); if (onBitti) onBitti(false); };
   // Son seçilen banka hesabı hatırlanır; yoksa şirket hesabı gelir
   const bankaAdi = (id) => bankalar.find(b => String(b.id) === String(id))?.name || "";
 
@@ -11413,6 +11421,7 @@ function AccountingCari({ clients, autoAdd = false }) {
     // Kaydedilen ödeme hemen görünsün diye müşterinin kartı açılır
     setExpanded(mergedClients.find(c => String(c.id) === String(form.client_id))?.id ?? form.client_id);
     setModal(false); setForm({});
+    if (onBitti) { onBitti(true); return; }
     load();
   };
 
@@ -11496,6 +11505,53 @@ function AccountingCari({ clients, autoAdd = false }) {
 
     await exportPerfectExcel(sheets, `panormos-musteri-cari-${todayStr()}.xlsx`);
   };
+
+  const odemeModal = modal && (
+        <Modal title="Müşteri Ödemesi Kaydet" onClose={odemeKapat}>
+          <FormField label="Müşteri">
+            <Select value={form.client_id || ""} onChange={e => { const cid = e.target.value; setForm(f => ({ ...f, ...payDefaults(cid) })); }}>
+              <option value="">Seç...</option>
+              {mergedClients.map(c => <option key={c.id} value={c.id}>{c.name}{c._departed ? " (ayrıldı)" : ""}</option>)}
+            </Select>
+          </FormField>
+          {form.client_id && (() => { const acik = acikFaturalar(form.client_id); return (
+            <FormField label="Hangi borç ödeniyor?">
+              <Select value={form.invoice_id || ""} onChange={e => faturaSec(e.target.value)}>
+                <option value="">{acik.length ? "Faturaya bağlı değil (avans / genel ödeme)" : "Açık borç yok · avans / genel ödeme"}</option>
+                {acik.map(i => <option key={i.id} value={i.id}>{faturaEtiketi(i)} · kalan {fmtMoney(i.kalan)}</option>)}
+              </Select>
+              {form.invoice_id && (() => { const inv = acik.find(i => String(i.id) === String(form.invoice_id)); const t = parseFloat(form.amount) || 0; return inv ? <div style={{ fontSize: 11.5, color: t + 0.005 >= inv.kalan ? T.greenText : T.amberText, marginTop: 6 }}>{t + 0.005 >= inv.kalan ? "Bu borç tamamen kapanacak, fatura ödendi olarak işaretlenir." : `Kısmi ödeme: ${fmtMoney(inv.kalan - t)} açık kalır.`}</div> : null; })()}
+            </FormField>
+          ); })()}
+          <FormField label="Tutar (₺)"><Input type="number" placeholder="0" value={form.amount || ""} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))} /></FormField>
+          <FormField label="Hangi Aya Ait">
+            <Select value={form.month_ref || nowRef} onChange={e => setForm(f => ({ ...f, month_ref: e.target.value }))}>
+              {monthRefOptions().map(m => <option key={m} value={m}>{monthRefLabel(m)}</option>)}
+            </Select>
+          </FormField>
+          <FormField label="Ödeme Tarihi"><Input type="date" value={form.payment_date || ""} onChange={e => setForm(f => ({ ...f, payment_date: e.target.value }))} /></FormField>
+          <FormField label="Ödeme Yöntemi">
+            <Select value={form.method || "havale"} onChange={e => { const m = e.target.value; const nakit = bankalar.find(b => b.kind === "nakit"); setForm(f => ({ ...f, method: m, bank_account_id: m === "nakit" ? (nakit ? String(nakit.id) : "") : (f.bank_account_id || varsayilanBanka()) })); }}>
+              <option value="nakit">Nakit</option>
+              <option value="kredi kartı">Kredi Kartı</option>
+              <option value="havale">EFT / Havale</option>
+              <option value="çek">Çek</option>
+            </Select>
+          </FormField>
+          <FormField label="Hangi hesaba geldi?">
+            <Select value={form.bank_account_id || ""} onChange={e => setForm(f => ({ ...f, bank_account_id: e.target.value }))}>
+              <option value="">Seçin (zorunlu)</option>
+              {bankalar.map(b => <option key={b.id} value={b.id}>{b.name}{b.owner === "sahsi" ? " (şahsi)" : ""}</option>)}
+            </Select>
+            {form.bank_account_id
+              ? <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 6 }}>Ödeme kaydedilince {bankaAdi(form.bank_account_id)} hesabına giriş olarak işlenir; Özet'teki kasa bakiyesi o anda güncellenir.</div>
+              : <div style={{ fontSize: 11.5, color: T.redText, marginTop: 6 }}>Hesap seçilmeden tahsilat kaydedilmez. {form.method === "nakit" && !bankalar.some(b => b.kind === "nakit") ? "Nakit kasa tanımlı değil: Kasa ve Banka > Hesaplarım'dan \"Nakit Kasa\" ekleyin." : ""}</div>}
+          </FormField>
+          <FormField label="Not"><Input placeholder="İsteğe bağlı" value={form.notes || ""} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} /></FormField>
+          <ModalActions onClose={odemeKapat} onSave={savePayment} saveLabel={saving ? "Kaydediliyor..." : "Kaydet"} />
+        </Modal>
+  );
+  if (tekOdeme) return odemeModal || null;
 
   return (
     <div>
@@ -11653,51 +11709,7 @@ function AccountingCari({ clients, autoAdd = false }) {
       )}
 
       {faturaIcin !== null && <MusteriFaturaYukle musteri={faturaIcin} onClose={(degisti) => { setFaturaIcin(null); if (degisti) load(); }} />}
-      {modal && (
-        <Modal title="Müşteri Ödemesi Kaydet" onClose={() => setModal(false)}>
-          <FormField label="Müşteri">
-            <Select value={form.client_id || ""} onChange={e => { const cid = e.target.value; setForm(f => ({ ...f, ...payDefaults(cid) })); }}>
-              <option value="">Seç...</option>
-              {mergedClients.map(c => <option key={c.id} value={c.id}>{c.name}{c._departed ? " (ayrıldı)" : ""}</option>)}
-            </Select>
-          </FormField>
-          {form.client_id && (() => { const acik = acikFaturalar(form.client_id); return (
-            <FormField label="Hangi borç ödeniyor?">
-              <Select value={form.invoice_id || ""} onChange={e => faturaSec(e.target.value)}>
-                <option value="">{acik.length ? "Faturaya bağlı değil (avans / genel ödeme)" : "Açık borç yok · avans / genel ödeme"}</option>
-                {acik.map(i => <option key={i.id} value={i.id}>{faturaEtiketi(i)} · kalan {fmtMoney(i.kalan)}</option>)}
-              </Select>
-              {form.invoice_id && (() => { const inv = acik.find(i => String(i.id) === String(form.invoice_id)); const t = parseFloat(form.amount) || 0; return inv ? <div style={{ fontSize: 11.5, color: t + 0.005 >= inv.kalan ? T.greenText : T.amberText, marginTop: 6 }}>{t + 0.005 >= inv.kalan ? "Bu borç tamamen kapanacak, fatura ödendi olarak işaretlenir." : `Kısmi ödeme: ${fmtMoney(inv.kalan - t)} açık kalır.`}</div> : null; })()}
-            </FormField>
-          ); })()}
-          <FormField label="Tutar (₺)"><Input type="number" placeholder="0" value={form.amount || ""} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))} /></FormField>
-          <FormField label="Hangi Aya Ait">
-            <Select value={form.month_ref || nowRef} onChange={e => setForm(f => ({ ...f, month_ref: e.target.value }))}>
-              {monthRefOptions().map(m => <option key={m} value={m}>{monthRefLabel(m)}</option>)}
-            </Select>
-          </FormField>
-          <FormField label="Ödeme Tarihi"><Input type="date" value={form.payment_date || ""} onChange={e => setForm(f => ({ ...f, payment_date: e.target.value }))} /></FormField>
-          <FormField label="Ödeme Yöntemi">
-            <Select value={form.method || "havale"} onChange={e => { const m = e.target.value; const nakit = bankalar.find(b => b.kind === "nakit"); setForm(f => ({ ...f, method: m, bank_account_id: m === "nakit" ? (nakit ? String(nakit.id) : "") : (f.bank_account_id || varsayilanBanka()) })); }}>
-              <option value="nakit">Nakit</option>
-              <option value="kredi kartı">Kredi Kartı</option>
-              <option value="havale">EFT / Havale</option>
-              <option value="çek">Çek</option>
-            </Select>
-          </FormField>
-          <FormField label="Hangi hesaba geldi?">
-            <Select value={form.bank_account_id || ""} onChange={e => setForm(f => ({ ...f, bank_account_id: e.target.value }))}>
-              <option value="">Seçin (zorunlu)</option>
-              {bankalar.map(b => <option key={b.id} value={b.id}>{b.name}{b.owner === "sahsi" ? " (şahsi)" : ""}</option>)}
-            </Select>
-            {form.bank_account_id
-              ? <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 6 }}>Ödeme kaydedilince {bankaAdi(form.bank_account_id)} hesabına giriş olarak işlenir; Özet'teki kasa bakiyesi o anda güncellenir.</div>
-              : <div style={{ fontSize: 11.5, color: T.redText, marginTop: 6 }}>Hesap seçilmeden tahsilat kaydedilmez. {form.method === "nakit" && !bankalar.some(b => b.kind === "nakit") ? "Nakit kasa tanımlı değil: Kasa ve Banka > Hesaplarım'dan \"Nakit Kasa\" ekleyin." : ""}</div>}
-          </FormField>
-          <FormField label="Not"><Input placeholder="İsteğe bağlı" value={form.notes || ""} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} /></FormField>
-          <ModalActions onClose={() => setModal(false)} onSave={savePayment} saveLabel={saving ? "Kaydediliyor..." : "Kaydet"} />
-        </Modal>
-      )}
+      {odemeModal}
     </div>
   );
 }

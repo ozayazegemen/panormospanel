@@ -681,6 +681,121 @@ export function FinansDurum() {
   );
 }
 
+// ═══════════════ MÜŞTERİLER (her müşterinin borcu, ödemeleri ve kalan bakiyesi tek yerde) ═══════════════
+// Düzen, muhasebe programlarındaki müşteri hesabı ekranı gibidir: solda müşteri ve kalan bakiye, açılınca
+// ödemeler (tarih, tutar, yöntem, hesap) ve ay ay borç dökümü. Rakamlar cariHesapla ile hesaplanır; panelin diğer
+// bölümleriyle aynı sonucu verir. acik/setAcik üstten gelir ki ödeme eklenip ekran tazelenince müşteri açık kalsın.
+const YONTEM_ADLARI = { "havale": "EFT / Havale", "nakit": "Nakit", "kredi kartı": "Kredi Kartı", "çek": "Çek" };
+export function MusteriHesaplari({ acik, setAcik, odemeEkle, faturaYukle }) {
+  const { d, err, kurulumYok } = useFinVeri();
+  const [q, setQ] = useState("");
+  const [suz, setSuz] = useState("hepsi"); // hepsi | borclu | geciken | odeyen
+  if (!d) return <Yukleniyor />;
+  const tum = musteriDurumlari(d).sort((a, b) => (b.borc - a.borc) || String(a.musteri.name).localeCompare(String(b.musteri.name), "tr"));
+  const liste = tum
+    .filter(s => !q || bankNorm(s.musteri.name).includes(bankNorm(q)))
+    .filter(s => suz === "hepsi" || (suz === "borclu" ? s.borc > 0 : suz === "geciken" ? s.gecikmeTutari > 0 : s.borc <= 0));
+  const sonOdemeKaydi = (s) => [...s.pay].filter(p => p.payment_date).sort((a, b) => String(b.payment_date).localeCompare(String(a.payment_date)))[0];
+  const excel = () => exportPerfectExcel([
+    { name: "Müşteriler", title: `MÜŞTERİ HESAPLARI (${gunTR(todayStr())})`, rows: liste.map(s => { const so = sonOdemeKaydi(s); return { "Müşteri": s.musteri.name, "Aylık Ücret": s.musteri.monthlyFee || 0, "Toplam Borç": s.faturalanan, "Ödenen": s.odenen, "Kalan": s.borc, "Son Ödeme Tarihi": gunTR(so?.payment_date), "Son Ödeme Tutarı": so ? Number(so.amount || 0) : "" }; }) },
+    { name: "Ödemeler", title: "MÜŞTERİ ÖDEMELERİ", rows: liste.flatMap(s => [...s.pay].sort((a, b) => String(b.payment_date || "").localeCompare(String(a.payment_date || ""))).map(p => ({ "Müşteri": s.musteri.name, "Tarih": gunTR(p.payment_date), "Tutar": Number(p.amount || 0), "Yöntem": YONTEM_ADLARI[p.method] || p.method || "", "Hangi Ay İçin": p.month_ref ? monthRefLabel(p.month_ref) : "", "Hesap": p.bank_account_id ? kasaAdi(d, p.bank_account_id) : "", "Not": p.notes || "" }))) },
+  ], `musteri-hesaplari-${todayStr()}.xlsx`);
+  const kutu = (etiket, deger, renk) => <div style={{ flex: "1 1 150px", background: T.bgInput, borderRadius: 12, padding: "11px 14px" }}>
+    <div style={{ fontSize: 10.5, color: T.textMuted, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 4 }}>{etiket}</div>
+    <div style={{ fontSize: 18, fontWeight: 800, color: renk || T.textPrimary }}>{deger}</div>
+  </div>;
+  const altBaslik = { fontSize: 12, fontWeight: 800, color: T.textPrimary, margin: "16px 0 6px" };
+  return (
+    <div>
+      <Uyarilar err={err} kurulumYok={kurulumYok} />
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 12, marginBottom: 16 }}>
+        <StatCard label="Toplam Borç" value={fmtMoney(sumAmount(tum, "faturalanan"))} sub="Müşterilere yazılan" />
+        <StatCard label="Ödenen" value={fmtMoney(sumAmount(tum, "odenen"))} color={T.greenText} sub="Bugüne kadar alınan" />
+        <StatCard label="Kalan Alacak" value={fmtMoney(sumAmount(tum, "borc"))} color={T.amberText} sub={`${tum.filter(s => s.borc > 0).length} müşteride`} />
+        <StatCard label="Vadesi Geçen" value={fmtMoney(sumAmount(tum, "gecikmeTutari"))} color={T.redText} sub={`${tum.filter(s => s.gecikmeTutari > 0).length} müşteride`} />
+      </div>
+      <Kart baslik="Müşteriler" sag={<>
+        <div style={{ width: 200 }}><Input placeholder="Müşteri ara" value={q} onChange={e => setQ(e.target.value)} /></div>
+        <div style={{ width: 180 }}><Select value={suz} onChange={e => setSuz(e.target.value)}><option value="hepsi">Hepsi</option><option value="borclu">Borcu olanlar</option><option value="geciken">Vadesi geçenler</option><option value="odeyen">Borcu olmayanlar</option></Select></div>
+        <Btn onClick={excel} style={{ background: T.greenDim, color: T.greenText }}>📊 Excel</Btn>
+      </>}>
+        <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 8 }}>Müşterinin üstüne basınca ödemeleri ve ay ay borcu açılır.</div>
+        <Tablo>
+          <thead><tr><th style={th}>Müşteri</th><th style={sagTh}>Aylık Ücret</th><th style={sagTh}>Toplam Borç</th><th style={sagTh}>Ödenen</th><th style={sagTh}>Kalan</th><th style={th}>Son Ödeme</th><th style={th}></th></tr></thead>
+          <tbody>
+            {liste.length === 0 && <BosSatir n={7} metin="Müşteri bulunamadı." />}
+            {liste.map(s => {
+              const c = s.musteri, acikMi = acik === c.id, so = sonOdemeKaydi(s);
+              const odemeler = [...s.pay].sort((a, b) => String(b.payment_date || "").localeCompare(String(a.payment_date || "")) || (b.id - a.id));
+              const aylar = cariHesapla(s.pay, s.inv).months.slice().reverse();
+              const faturasiz = aylar.filter(m => m.invoiced === 0 && m.paid > 0).reduce((t, m) => t + m.paid, 0);
+              return <Fragment key={c.id}>
+                <tr onClick={() => setAcik(acikMi ? null : c.id)} style={{ cursor: "pointer", background: acikMi ? T.bgSurface : "transparent" }}>
+                  <td style={{ ...td, fontWeight: 700 }}><span style={{ display: "inline-block", width: 14, color: T.textMuted }}>{acikMi ? "▾" : "▸"}</span>{c.name}{c.source === "emlakpanelim" && <span style={{ fontSize: 10.5, color: T.textMuted, fontWeight: 400 }}> · Emlak Panelim</span>}{c.deleted_at && <span style={{ fontSize: 10.5, color: T.textMuted, fontWeight: 400 }}> · ayrıldı</span>}</td>
+                  <td style={sagTd}>{c.monthlyFee ? fmtMoney(c.monthlyFee) : "—"}</td>
+                  <td style={sagTd}>{fmtMoney(s.faturalanan)}</td>
+                  <td style={{ ...sagTd, color: T.greenText }}>{fmtMoney(s.odenen)}</td>
+                  <td style={{ ...sagTd, fontWeight: 800, color: s.borc > 0 ? T.redText : T.greenText }}>{s.borc > 0 ? fmtMoney(s.borc) : "Borcu yok"}</td>
+                  <td style={{ ...td, whiteSpace: "nowrap" }}>{so ? <>{gunTR(so.payment_date)} <span style={{ color: T.textMuted }}>· {fmtMoney(Number(so.amount || 0))}</span></> : <span style={{ color: T.textMuted }}>Ödeme yok</span>}</td>
+                  <td style={{ ...td, whiteSpace: "nowrap", textAlign: "right" }}><Btn variant="primary" onClick={e => { e.stopPropagation(); setAcik(c.id); odemeEkle(c.id); }} style={{ padding: "5px 10px", fontSize: 11.5 }}>+ Ödeme</Btn></td>
+                </tr>
+                {acikMi && <tr><td colSpan={7} style={{ padding: "4px 14px 18px", background: T.bgSurface, borderTop: "none" }}>
+                  <div style={{ display: "flex", gap: 10, flexWrap: "wrap", margin: "10px 0 4px" }}>
+                    {kutu("Toplam Borç", fmtMoney(s.faturalanan))}
+                    {kutu("Ödenen", fmtMoney(s.odenen), T.greenText)}
+                    {kutu("Kalan Bakiye", s.borc > 0 ? fmtMoney(s.borc) : "Borcu yok", s.borc > 0 ? T.redText : T.greenText)}
+                    {kutu("Vadesi Geçen", s.gecikmeTutari > 0 ? `${fmtMoney(s.gecikmeTutari)} · ${s.gecikmeGun} gün` : "Yok", s.gecikmeTutari > 0 ? T.redText : T.textMuted)}
+                  </div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+                    <Btn variant="primary" onClick={() => odemeEkle(c.id)}>+ Ödeme Ekle</Btn>
+                    <Btn onClick={() => faturaYukle(c.id)}>🧾 Fatura Yükle</Btn>
+                    <Btn title="Borç ve ödemelerin tarih sırasıyla dökümü (PDF)" onClick={() => printClientStatement(c, s.inv, s.pay)}>📑 Hesap Dökümü (PDF)</Btn>
+                  </div>
+
+                  <div style={altBaslik}>Ödemeler ({odemeler.length})</div>
+                  <Tablo>
+                    <thead><tr><th style={th}>Tarih</th><th style={sagTh}>Tutar</th><th style={th}>Yöntem</th><th style={th}>Hangi Ay İçin</th><th style={th}>Geldiği Hesap</th><th style={th}>Not</th></tr></thead>
+                    <tbody>
+                      {odemeler.length === 0 && <BosSatir n={6} metin="Bu müşteriden henüz ödeme alınmamış." />}
+                      {odemeler.map(p => <tr key={p.id}>
+                        <td style={{ ...td, whiteSpace: "nowrap" }}>{gunTR(p.payment_date)}</td>
+                        <td style={{ ...sagTd, fontWeight: 700, color: T.greenText }}>{fmtMoney(Number(p.amount || 0))}</td>
+                        <td style={td}>{YONTEM_ADLARI[p.method] || p.method || "—"}</td>
+                        <td style={td}>{p.month_ref ? monthRefLabel(p.month_ref) : "—"}</td>
+                        <td style={td}>{p.bank_account_id ? kasaAdi(d, p.bank_account_id) : "—"}</td>
+                        <td style={{ ...td, color: T.textSecondary }}>{p.notes || ""}</td>
+                      </tr>)}
+                    </tbody>
+                  </Tablo>
+
+                  <div style={altBaslik}>Ay Ay Borç Durumu</div>
+                  <Tablo>
+                    <thead><tr><th style={th}>Ay</th><th style={sagTh}>Borç</th><th style={sagTh}>Ödenen</th><th style={sagTh}>Kalan</th><th style={th}>Durum</th></tr></thead>
+                    <tbody>
+                      {aylar.length === 0 && <BosSatir n={5} metin="Henüz borç ya da ödeme kaydı yok." />}
+                      {aylar.map(m => {
+                        const durum = m.invoiced === 0 ? ["Borç yazılmamış", T.textMuted] : m.debt <= 0 ? ["✓ Ödendi", T.greenText] : m.paid > 0 ? ["Eksik ödendi", T.amberText] : ["Ödenmedi", T.redText];
+                        return <tr key={m.m || "ay-yok"}>
+                          <td style={{ ...td, fontWeight: 600 }}>{m.m ? monthRefLabel(m.m) : "Ay belirtilmemiş"}</td>
+                          <td style={sagTd}>{m.invoiced ? fmtMoney(m.invoiced) : "—"}</td>
+                          <td style={sagTd}>{m.paid ? fmtMoney(m.paid) : "—"}</td>
+                          <td style={{ ...sagTd, fontWeight: 700, color: m.debt > 0 ? T.redText : T.textMuted }}>{m.debt > 0 ? fmtMoney(m.debt) : "—"}</td>
+                          <td style={{ ...td, color: durum[1], fontWeight: 600 }}>{durum[0]}</td>
+                        </tr>;
+                      })}
+                    </tbody>
+                  </Tablo>
+                  {faturasiz > 0 && <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 8, lineHeight: 1.5 }}>Borç yazılmamış aylara girilmiş {fmtMoney(faturasiz)} ödeme var. Bu ödemeler "Ödenen" toplamına sayılır ama başka ayın borcunu kapatmaz; yanlış aya girildiyse Para Girişi &gt; Tahsilat ve Müşteri Hesapları'ndan ayı düzeltilir.</div>}
+                </td></tr>}
+              </Fragment>;
+            })}
+          </tbody>
+        </Tablo>
+      </Kart>
+    </div>
+  );
+}
+
 // ═══════════════ GİDER FATURALARI ═══════════════
 const BOS_FATURA = () => ({ tarih: todayStr(), belge_tarihi: "", belge_no: "", cari_id: "", odeme_tipi: "acik", kasa_id: "", stopaj_orani: "0", aciklama: "", kalemler: [{ kalem_id: "", aciklama: "", tutar: "" }], plan: [] });
 export function GiderFaturalari({ autoAdd = false }) {
