@@ -690,10 +690,13 @@ export function MusteriHesaplari({ acik, setAcik, odemeEkle, faturaYukle }) {
   const { d, err, kurulumYok } = useFinVeri();
   const [q, setQ] = useState("");
   const [suz, setSuz] = useState("hepsi"); // hepsi | borclu | geciken | odeyen
+  const [eski, setEski] = useState(false);  // Müşterilerden çıkartılanlar ayrı listede: "Eski Müşteriler"
   if (!d) return <Yukleniyor />;
   // Emlak Panelim'den gelenlerden yalnızca gerçek aboneler: durumu "Aktif" olan ya da bugüne kadar ödeme yapmış olan
   const gercekAbone = (s) => s.musteri.source !== "emlakpanelim" || /Durum: Aktif/.test(s.musteri.description || "") || s.pay.length > 0;
-  const tum = musteriDurumlari(d).filter(gercekAbone).sort((a, b) => (b.borc - a.borc) || String(a.musteri.name).localeCompare(String(b.musteri.name), "tr"));
+  const hepsi = musteriDurumlari(d).filter(gercekAbone);
+  const eskiSayi = hepsi.filter(s => s.musteri.deleted_at).length;
+  const tum = hepsi.filter(s => !!s.musteri.deleted_at === eski).sort((a, b) => (b.borc - a.borc) || String(a.musteri.name).localeCompare(String(b.musteri.name), "tr"));
   const liste = tum
     .filter(s => !q || bankNorm(s.musteri.name).includes(bankNorm(q)))
     .filter(s => suz === "hepsi" || (suz === "borclu" ? s.borc > 0 : suz === "geciken" ? s.gecikmeTutari > 0 : s.borc <= 0));
@@ -716,16 +719,17 @@ export function MusteriHesaplari({ acik, setAcik, odemeEkle, faturaYukle }) {
         <StatCard label="Kalan Alacak" value={fmtMoney(sumAmount(tum, "borc"))} color={T.amberText} sub={`${tum.filter(s => s.borc > 0).length} müşteride`} />
         <StatCard label="Vadesi Geçen" value={fmtMoney(sumAmount(tum, "gecikmeTutari"))} color={T.redText} sub={`${tum.filter(s => s.gecikmeTutari > 0).length} müşteride`} />
       </div>
-      <Kart baslik="Müşteriler" sag={<>
+      <Sekmeler liste={[["simdiki", `Müşteriler (${hepsi.length - eskiSayi})`], ["eski", `Eski Müşteriler (${eskiSayi})`]]} aktif={eski ? "eski" : "simdiki"} sec={id => { setEski(id === "eski"); setAcik(null); }} />
+      <Kart baslik={eski ? "Eski Müşteriler" : "Müşteriler"} sag={<>
         <div style={{ width: 200 }}><Input placeholder="Müşteri ara" value={q} onChange={e => setQ(e.target.value)} /></div>
         <div style={{ width: 180 }}><Select value={suz} onChange={e => setSuz(e.target.value)}><option value="hepsi">Hepsi</option><option value="borclu">Borcu olanlar</option><option value="geciken">Vadesi geçenler</option><option value="odeyen">Borcu olmayanlar</option></Select></div>
         <Btn onClick={excel} style={{ background: T.greenDim, color: T.greenText }}>📊 Excel</Btn>
       </>}>
-        <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 8 }}>Müşterinin üstüne basınca ödemeleri ve ay ay borcu açılır.</div>
+        <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 8 }}>{eski ? "Müşterilerden çıkartılmış olup faturası ya da ödemesi bulunanlar. Üstteki toplamlar yalnızca bu listeye aittir." : "Müşterinin üstüne basınca ödemeleri ve ay ay borcu açılır."}</div>
         <Tablo>
           <thead><tr><th style={th}>Müşteri</th><th style={sagTh}>Aylık Ücret</th><th style={sagTh}>Toplam Borç</th><th style={sagTh}>Ödenen</th><th style={sagTh}>Kalan</th><th style={th}>Son Ödeme</th><th style={th}></th></tr></thead>
           <tbody>
-            {liste.length === 0 && <BosSatir n={7} metin="Müşteri bulunamadı." />}
+            {liste.length === 0 && <BosSatir n={7} metin={eski ? "Eski müşteri yok." : "Müşteri bulunamadı."} />}
             {liste.map(s => {
               const c = s.musteri, acikMi = acik === c.id, so = sonOdemeKaydi(s);
               const odemeler = [...s.pay].sort((a, b) => String(b.payment_date || "").localeCompare(String(a.payment_date || "")) || (b.id - a.id));
@@ -733,7 +737,7 @@ export function MusteriHesaplari({ acik, setAcik, odemeEkle, faturaYukle }) {
               const faturasiz = aylar.filter(m => m.invoiced === 0 && m.paid > 0).reduce((t, m) => t + m.paid, 0);
               return <Fragment key={c.id}>
                 <tr onClick={() => setAcik(acikMi ? null : c.id)} style={{ cursor: "pointer", background: acikMi ? T.bgSurface : "transparent" }}>
-                  <td style={{ ...td, fontWeight: 700 }}><span style={{ display: "inline-block", width: 14, color: T.textMuted }}>{acikMi ? "▾" : "▸"}</span>{c.name}{c.source === "emlakpanelim" && <span style={{ fontSize: 10.5, color: T.textMuted, fontWeight: 400 }}> · Emlak Panelim</span>}{c.deleted_at && <span style={{ fontSize: 10.5, color: T.textMuted, fontWeight: 400 }}> · ayrıldı</span>}</td>
+                  <td style={{ ...td, fontWeight: 700 }}><span style={{ display: "inline-block", width: 14, color: T.textMuted }}>{acikMi ? "▾" : "▸"}</span>{c.name}{c.source === "emlakpanelim" && <span style={{ fontSize: 10.5, color: T.textMuted, fontWeight: 400 }}> · Emlak Panelim</span>}</td>
                   <td style={sagTd}>{c.monthlyFee ? fmtMoney(c.monthlyFee) : "—"}</td>
                   <td style={sagTd}>{fmtMoney(s.faturalanan)}</td>
                   <td style={{ ...sagTd, color: T.greenText }}>{fmtMoney(s.odenen)}</td>
